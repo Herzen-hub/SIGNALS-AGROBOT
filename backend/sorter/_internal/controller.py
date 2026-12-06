@@ -43,6 +43,9 @@ class SorterController:
 
         self._mode = "idle"
         self._active_manual_cmd: str | None = None
+        self._active_jog_axis = "idle"
+        self._jog_watchdog: threading.Timer | None = None
+        self._jog_watchdog_timeout_s = 1.2
         self._counts = {"small": 0, "medium": 0, "large": 0}
         self._small_max_mm = float(config.small_max_mm)
         self._med_max_mm = float(config.med_max_mm)
@@ -98,9 +101,41 @@ class SorterController:
             thread.join(timeout=2.5)
         self._auto_thread = None
 
+    def _cancel_jog_watchdog(self) -> None:
+        with self._state_lock:
+            timer = self._jog_watchdog
+            self._jog_watchdog = None
+        if timer is not None:
+            timer.cancel()
+
+    def _arm_jog_watchdog(self) -> None:
+        self._cancel_jog_watchdog()
+        timer = threading.Timer(self._jog_watchdog_timeout_s, self._on_jog_watchdog_expired)
+        timer.daemon = True
+        with self._state_lock:
+            if self._closed or self._active_jog_axis == "idle":
+                return
+            self._jog_watchdog = timer
+        timer.start()
+
+    def _on_jog_watchdog_expired(self) -> None:
+        with self._state_lock:
+            if self._active_jog_axis == "idle":
+                return
+            expired_axis = self._active_jog_axis
+            self._active_jog_axis = "idle"
+            self._jog_watchdog = None
+        try:
+            self._driver.jog_hold("idle")
+        except Exception:
+            pass
+        self._add_log(f"Hold-jog '{expired_axis}' auto-stopped (dead-man timeout).")
+
     def set_auto(self, on: bool) -> None:
         """Start or pause the autonomous vision-guided mango-sorting loop."""
         if on:
+            if self._active_jog_axis != "idle":
+                self.jog_hold("idle")
             if self._cmd_lock.locked():
                 raise ArmBusyError(
                     "Arm is busy executing a manual command. Wait for completion or trigger E-STOP."
@@ -234,8 +269,10 @@ class SorterController:
 
     def emergency_stop(self) -> None:
         """Immediately preempt active motion, pause sorting, stop conveyor, and open claw."""
+        self._cancel_jog_watchdog()
         with self._state_lock:
             self._mode = "idle"
+            self._active_jog_axis = "idle"
         self._abort_event.set()
         self._vision.set_conveyor_running(False)
         self._driver.stop()
@@ -258,6 +295,8 @@ class SorterController:
         self._abort_event.clear()
 
     def _run_manual(self, cmd_name: str, action: Callable[[], None]) -> None:
+        if self._active_jog_axis != "idle":
+            self.jog_hold("idle")
         if not self._cmd_lock.acquire(blocking=False):
             raise ArmBusyError(
                 "Arm is busy executing another command. Wait for completion or trigger E-STOP."
@@ -291,6 +330,43 @@ class SorterController:
         """Pause auto mode and jog arm by validated relative mm offsets."""
         self._run_manual("jog", lambda: self._driver.jog(dx, dy, dz, self._abort_event))
         self._add_log(f"Manual jog dX:{dx:+.1f}, dY:{dy:+.1f}, dZ:{dz:+.1f} mm.")
+
+    def jog_hold(self, axis: str, is_joint: bool = False) -> None:
+        """Start, keep alive, or stop continuous hold-to-jog with a dead-man safety watchdog."""
+        normalized = axis.strip().lower()
+        if normalized == "idle":
+            self._cancel_jog_watchdog()
+            with self._state_lock:
+                was_active = self._active_jog_axis != "idle"
+                self._active_jog_axis = "idle"
+            try:
+                self._driver.jog_hold("idle", is_joint=False)
+            except Exception:
+                pass
+            if was_active:
+                self._notify_listeners()
+            return
+
+        if self._cmd_lock.locked():
+            raise ArmBusyError(
+                "Arm is busy executing another command. Wait for completion or trigger E-STOP."
+            )
+
+        with self._state_lock:
+            prev_axis = self._active_jog_axis
+            was_auto = self._mode == "auto"
+        if was_auto or prev_axis == "idle":
+            self._prepare_manual()
+
+        self._driver.jog_hold(normalized, is_joint=is_joint)
+        with self._state_lock:
+            self._active_jog_axis = normalized
+        self._arm_jog_watchdog()
+        if prev_axis != normalized:
+            mode_label = "joint" if is_joint else "Cartesian"
+            self._add_log(f"Continuous hold-jog started: {normalized.upper()} ({mode_label}).")
+        else:
+            self._notify_listeners()
 
     def set_claw(self, closed: bool) -> None:
         """Pause auto mode and open or close the gripper claw."""
@@ -383,6 +459,7 @@ class SorterController:
                 "driver": arm_state.driver_name,
                 "busy": busy,
                 "activeCommand": active_cmd,
+                "jogAxis": self._active_jog_axis,
                 "poses": {
                     "home": self._config.home_pose.to_dict(),
                     "bins": {
@@ -395,6 +472,7 @@ class SorterController:
     def close(self) -> None:
         """Shut down sorting worker, vision loop, and driver safely."""
         self._closed = True
+        self._cancel_jog_watchdog()
         self._notify_listeners()
         self._stop_auto_worker()
         self._vision.stop()

@@ -74,3 +74,5 @@ def test_html_pages_follow_modern_structure_and_safety_boundaries() -> None:
     assert 'data-teach-pose="home"' in pages["control"]
     assert 'id="kbdToggleBtn"' in pages["control"]
     assert 'id="cameraDrawer"' in pages["control"]
+    assert 'data-step="hold"' in pages["control"]
+    assert 'data-axis="x+" ' in pages["control"] or 'data-axis="x+"' in pages["control"]

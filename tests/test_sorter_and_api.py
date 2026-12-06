@@ -498,3 +498,74 @@ def test_startup_camera_fallback_when_unavailable(tmp_path: Path) -> None:
         status = client.get("/api/status").json()
         assert status["camera"]["kind"] == "synthetic"
         assert any("fell back to synthetic" in entry for entry in status["log"])
+
+
+def test_versepy_jog_uses_movl_and_hold_to_jog_roundtrip(tmp_path: Path) -> None:
+    driver = VersePyBridgeDriver(home_pose=_HOME, bounds=_BOUNDS, command_timeout_s=3.0)
+    app = _make_app(tmp_path, driver=driver, bridge_token="bridge-secret")
+    headers = {"X-Bridge-Token": "bridge-secret"}
+
+    with _auth_headers_client(app) as client:
+        assert client.post("/api/bridge/heartbeat", headers=headers, json={}).status_code == 200
+
+        # 1. Step jog must dispatch MOVL (ptp_mode=2), never MOVJ (1).
+        dispatched: dict[str, object] = {}
+
+        def _worker() -> None:
+            cmd = driver.poll_next_command(timeout_s=2.0)
+            assert cmd is not None
+            dispatched.update(cmd)
+            driver.report_state(
+                pose={"x": cmd["x"], "y": cmd["y"], "z": cmd["z"], "r": cmd["r"]},
+                ack_cmd_id=cmd["id"],
+            )
+
+        t = threading.Thread(target=_worker, daemon=True)
+        t.start()
+        assert client.post("/api/jog", json={"dx": 10, "dy": 0, "dz": 0}).status_code == 200
+        t.join(timeout=2.0)
+        assert dispatched["cmd"] == "move"
+        assert dispatched["ptp_mode"] == 2
+
+        # 2. Continuous Hold-to-Jog dispatches SetJOGCmd code=1 and auto-stops at bound.
+        start = client.post("/api/jog-hold", json={"axis": "x+"})
+        assert start.status_code == 200
+        cmd1 = driver.poll_next_command(timeout_s=1.0)
+        assert cmd1 is not None
+        assert cmd1["cmd"] == "jog_hold"
+        assert cmd1["code"] == 1
+        assert cmd1["is_joint"] is False
+
+        # Keepalive on same axis should not enqueue a duplicate command.
+        assert client.post("/api/jog-hold", json={"axis": "x+"}).status_code == 200
+        assert driver.poll_next_command(timeout_s=0.05) is None
+
+        # Reaching upper X bound auto-enqueues idle (code=0).
+        driver.report_state(pose={"x": 320.0, "y": 0.0, "z": 145.0, "r": 0.0})
+        auto_stop = driver.poll_next_command(timeout_s=1.0)
+        assert auto_stop is not None
+        assert auto_stop["cmd"] == "jog_hold"
+        assert auto_stop["code"] == 0
+
+        # Explicit idle release always succeeds cleanly.
+        assert client.post("/api/jog-hold", json={"axis": "idle"}).status_code == 200
+
+
+def test_mock_hold_to_jog_moves_linearly_and_watchdog_stops(tmp_path: Path) -> None:
+    app = _make_app(tmp_path)
+    app.state.controller._jog_watchdog_timeout_s = 0.25
+
+    with _auth_headers_client(app) as client:
+        assert client.post("/api/jog-hold", json={"axis": "x+"}).status_code == 200
+        time.sleep(0.16)
+        mid = client.get("/api/status").json()
+        assert mid["pos"]["x"] > 240.0
+        assert mid["pos"]["y"] == 0.0
+        assert mid["pos"]["z"] == 145.0
+        assert mid["jogAxis"] == "x+"
+
+        # Let dead-man watchdog expire without keepalive.
+        time.sleep(0.30)
+        after = client.get("/api/status").json()
+        assert after["jogAxis"] == "idle"
+        assert any("auto-stopped" in line for line in after["log"])
