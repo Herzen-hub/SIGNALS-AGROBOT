@@ -19,7 +19,7 @@ Install these on your Windows PC before running the app:
 3. **DobotLink** — Download from the [Dobot Download Center](https://www.dobot.us/download-center/). This small background helper connects DobotLab to the robot.
 4. **A Web Browser** — Microsoft Edge, Google Chrome, or Firefox.
 
-> **Just want to preview the web app without DobotLab?** You can skip DobotLab and DobotLink for now and set `DOBOT_DRIVER=mock` in Step 3 below. The app will use its built-in software simulator instead.
+> **Just want to preview the web app without DobotLab?** You can skip DobotLab and DobotLink for now and set `DOBOT_DRIVER=mock` in Part 1, Step 2 below. The app will use its built-in software simulator instead.
 
 ---
 
@@ -49,7 +49,7 @@ Inside the `SIGNALS-AGROBOT` folder, **double-click `start.bat`** (`start` if fi
 
 ## Part 2: Connecting the 3D Arm in DobotLab (Every Time)
 
-Once `start.bat` is running, connect the 3D robot arm in four clicks:
+Once `start.bat` is running, connect the 3D robot arm in these five steps:
 
 1. **Start DobotLink:** Open **DobotLink** from the Windows Start Menu if it is not already running (look for the small DobotLink icon in the bottom-right taskbar near the clock).
 2. **Open DobotLab Desktop:** Launch **Virtual Simulation Lab** with the **Magician Lite** robot arm.
@@ -98,7 +98,8 @@ Click **Manual Control** from the top bar (or navigate directly to `http://127.0
 
 | What you see | How to fix it |
 | --- | --- |
-| `'python' is not recognized` in Terminal | Re-run the Python installer, choose **Modify** (or reinstall), and make sure **`Add python.exe to PATH`** is checked. Then open a brand-new Terminal window. |
+| `Python 3.11+ was not found` (or `'python' is not recognized`) | Re-run the Python installer, choose **Modify** (or reinstall), and make sure **`Add python.exe to PATH`** is checked. Then double-click `start.bat` again. |
+| Windows says **"Windows protected your PC"** when running `start.bat` | This is normal for `.bat` files downloaded in a GitHub ZIP. Click **More info**, then **Run anyway**. |
 | **`Bridge: Offline`** badge in the web app | Check all three: (1) **DobotLink** is running in the system tray, (2) the **Connect** chain-link icon is active in DobotLab's 3D panel, and (3) **`simulation/mango_sorting_arm.py`** is running in DobotLab's Python editor. |
 | **`First-time setup needed`** banner or **`Invalid user or password`** | Open `.env` in Notepad, set `AGROBOT_ADMIN_PASSWORD` to a real password (not `replace-with-strong-password`), save, and close/re-open `start.bat`. |
 | DobotLab shows a joint-limit popup or stops moving | Click **Home** or **EMERGENCY STOP** in the web app (this clears DobotLab alarms automatically). Keep targets inside the shaded ring on the 2D map (`Reach 145–310 mm`, `Z -60 to 150 mm`). |
