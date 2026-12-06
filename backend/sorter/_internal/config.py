@@ -57,6 +57,8 @@ def load_config(path: str | Path | None = None) -> SorterConfig:
         z_max=float(wb["z_max"]),
         r_min=float(wb.get("r_min", -90.0)),
         r_max=float(wb.get("r_max", 90.0)),
+        radius_min=float(wb.get("radius_min", 145.0)),
+        radius_max=float(wb.get("radius_max", 310.0)),
     )
 
     home_pose = _pose_from_dict(raw["home_pose"])
@@ -135,6 +137,8 @@ def save_config(config: SorterConfig, path: str | Path | None = None) -> Path:
             "z_max": wb.z_max,
             "r_min": wb.r_min,
             "r_max": wb.r_max,
+            "radius_min": wb.radius_min,
+            "radius_max": wb.radius_max,
         },
         "safe_z": config.safe_z,
         "pick_z": config.pick_z,

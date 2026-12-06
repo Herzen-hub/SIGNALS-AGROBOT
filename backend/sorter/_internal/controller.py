@@ -468,6 +468,7 @@ class SorterController:
                 "activeCommand": active_cmd,
                 "jogAxis": self._active_jog_axis,
                 "speedRatio": arm_state.speed_ratio,
+                "bounds": self._config.workspace_bounds.to_dict(),
                 "poses": {
                     "home": self._config.home_pose.to_dict(),
                     "bins": {

@@ -605,3 +605,37 @@ def test_speed_control_and_single_roundtrip_bridge_pose(tmp_path: Path) -> None:
             "z": 130.0,
             "r": 12.5,
         }
+
+
+def test_radial_reach_bounds_block_outer_corners_and_allow_inward_recovery(tmp_path: Path) -> None:
+    driver = VersePyBridgeDriver(home_pose=_HOME, bounds=_BOUNDS, command_timeout_s=3.0)
+    app = _make_app(tmp_path, driver=driver, bridge_token="bridge-secret")
+    headers = {"X-Bridge-Token": "bridge-secret"}
+
+    with _auth_headers_client(app) as client:
+        assert client.post("/api/bridge/heartbeat", headers=headers, json={}).status_code == 200
+
+        # Outer corner (260, 200) is inside the box [100..320, -220..220] but radial reach = 328mm > 310mm.
+        outer = client.post("/api/move", json={"x": 260, "y": 200, "z": 100})
+        assert outer.status_code == 400
+        assert "outer arm reach" in outer.json()["detail"].lower()
+
+        # Inner dead-zone (110, 0) is inside box X>=100 but radial reach = 110mm < 145mm.
+        inner = client.post("/api/move", json={"x": 110, "y": 0, "z": 100})
+        assert inner.status_code == 400
+        assert "inner joint limit" in inner.json()["detail"].lower()
+
+        # At outer radial arc (220, 220 -> R=311.1mm), outward x+ and y+ are blocked,
+        # while inward x- recovery is allowed!
+        driver.report_state(pose={"x": 220.0, "y": 220.0, "z": 100.0, "r": 0.0})
+        assert client.post("/api/jog-hold", json={"axis": "x+"}).status_code == 400
+        assert client.post("/api/jog-hold", json={"axis": "y+"}).status_code == 400
+        assert client.post("/api/jog-hold", json={"axis": "x-"}).status_code == 200
+        cmd = driver.poll_next_command(timeout_s=1.0)
+        assert cmd is not None and cmd["cmd"] == "jog_hold" and cmd["axis"] == "x-"
+        assert client.post("/api/jog-hold", json={"axis": "idle"}).status_code == 200
+
+        # Status includes bounds for UI sync.
+        bounds = client.get("/api/status").json()["bounds"]
+        assert bounds["radiusMin"] == 145.0
+        assert bounds["radiusMax"] == 310.0

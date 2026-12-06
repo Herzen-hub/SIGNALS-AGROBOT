@@ -134,8 +134,8 @@
               <input id="ty" name="y" type="number" class="input-field" value="0" min="-220" max="220" step="0.5" required>
             </div>
             <div>
-              <label for="tz" class="input-label">Z (-60–180)</label>
-              <input id="tz" name="z" type="number" class="input-field" value="145" min="-60" max="180" step="0.5" required>
+              <label for="tz" class="input-label">Z (-60–150)</label>
+              <input id="tz" name="z" type="number" class="input-field" value="145" min="-60" max="150" step="0.5" required>
             </div>
             <div>
               <label for="tr" class="input-label">R (opt.)</label>
@@ -154,62 +154,77 @@
     <div class="console-column">
       <section class="panel-card" aria-labelledby="mapHeading">
         <div class="card-header-row">
-          <h2 id="mapHeading" class="card-title">2D Workspace Map (Top-Down XY + Z)</h2>
-          <span class="meta-line" id="mapCoordBadge">X 240 · Y 0 · Z 145</span>
+          <h2 id="mapHeading" class="card-title">2D Workspace Map (Reach Arc + Z)</h2>
+          <span class="meta-line" id="mapCoordBadge">Reach 240 / 310 mm · Z 145</span>
         </div>
 
         <div class="workspace-map-wrap">
           <svg
             id="workspaceSvg"
             class="workspace-svg"
-            viewBox="0 0 360 190"
+            viewBox="0 0 280 220"
             role="img"
-            aria-label="Top-down Dobot workspace showing pickup zone, sorting bins, and current arm coordinates"
+            aria-label="Top-down Dobot curved reach workspace showing inner/outer joint limits, pickup zone, sorting bins, and live arm coordinates"
           >
-            <!-- Reachable workspace box: X 100..320 -> x 52..282, Y 220..-220 -> y 16..174 -->
-            <rect x="52" y="16" width="230" height="158" rx="6" fill="#16161D" stroke="#3A3A41" stroke-dasharray="5 4" />
-            <!-- Center axis lines -->
-            <line x1="52" y1="95" x2="282" y2="95" stroke="#252530" stroke-width="1" />
-            <!-- Conveyor Pickup ROI: X 200..260 -> 156.5..219.3, Y 40..-40 -> 80.6..109.4 -->
-            <rect x="156.5" y="80.6" width="62.8" height="28.8" rx="3" fill="rgba(245, 139, 36, 0.14)" stroke="#F58B24" stroke-dasharray="3 2" />
-            <text x="188" y="75" fill="#F58B24" font-size="9" text-anchor="middle" font-family="monospace">PICKUP ROI</text>
+            <defs>
+              <!-- Uniform scale 0.45 px/mm from robot base (24, 110): X 100..320 -> 69..168, Y 220..-220 -> 11..209 -->
+              <clipPath id="safeBoxClip">
+                <rect id="mapClipRect" x="69" y="11" width="99" height="198" />
+              </clipPath>
+              <mask id="annulusMask">
+                <rect width="280" height="220" fill="#FFFFFF" />
+                <circle id="mapInnerMask" cx="24" cy="110" r="65.25" fill="#000000" />
+              </mask>
+            </defs>
+
+            <!-- Curved reachable workspace ring (R 145..310 mm clipped to X>=100, |Y|<=220) -->
+            <circle id="mapSafeZone" cx="24" cy="110" r="139.5" fill="#181822" clip-path="url(#safeBoxClip)" mask="url(#annulusMask)" />
+            <circle id="mapOuterArc" cx="24" cy="110" r="139.5" fill="none" stroke="#52525B" stroke-width="1.3" stroke-dasharray="5 3" clip-path="url(#safeBoxClip)" />
+            <circle id="mapInnerArc" cx="24" cy="110" r="65.25" fill="none" stroke="rgba(245, 139, 36, 0.7)" stroke-width="1.3" stroke-dasharray="4 3" clip-path="url(#safeBoxClip)" />
+
+            <!-- Center X axis guide -->
+            <line x1="24" y1="110" x2="174" y2="110" stroke="#252530" stroke-width="1" />
+
+            <!-- Conveyor Pickup ROI: X 200..260 -> 114..141, Y 40..-40 -> 92..128 -->
+            <rect x="114" y="92" width="27" height="36" rx="3" fill="rgba(245, 139, 36, 0.14)" stroke="#F58B24" stroke-dasharray="3 2" />
+            <text x="127.5" y="87" fill="#F58B24" font-size="8" text-anchor="middle" font-family="monospace">ROI</text>
 
             <!-- Robot Base -->
-            <circle cx="22" cy="95" r="9" fill="#2A2A31" stroke="#52525B" stroke-width="1.5" />
-            <text x="22" y="116" fill="#8C8C98" font-size="9" text-anchor="middle" font-family="monospace">BASE</text>
+            <circle cx="24" cy="110" r="8" fill="#2A2A31" stroke="#52525B" stroke-width="1.5" />
+            <text x="24" y="129" fill="#8C8C98" font-size="8" text-anchor="middle" font-family="monospace">BASE</text>
 
             <!-- Saved Pose Markers (updated dynamically from status.poses) -->
             <g id="mapPoseHome">
-              <rect x="194" y="91" width="8" height="8" rx="1.5" fill="#2A2A31" stroke="#FFFFFF" stroke-width="1.2" />
-              <text x="198" y="87" fill="#B4B4BE" font-size="8" text-anchor="middle" font-family="monospace">H</text>
+              <rect x="128" y="106" width="8" height="8" rx="1.5" fill="#2A2A31" stroke="#FFFFFF" stroke-width="1.2" />
+              <text x="132" y="102" fill="#B4B4BE" font-size="8" text-anchor="middle" font-family="monospace">H</text>
             </g>
             <g id="mapPoseSmall">
-              <circle cx="136" cy="142" r="7" fill="rgba(245, 139, 36, 0.25)" stroke="#F58B24" stroke-width="1.3" />
-              <text x="136" y="145" fill="#FFFFFF" font-size="8" text-anchor="middle" font-family="monospace">S</text>
+              <circle cx="105" cy="168.5" r="6.5" fill="rgba(245, 139, 36, 0.25)" stroke="#F58B24" stroke-width="1.2" />
+              <text x="105" y="171.5" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">S</text>
             </g>
             <g id="mapPoseMedium">
-              <circle cx="183" cy="142" r="7" fill="rgba(76, 195, 102, 0.25)" stroke="#4CC366" stroke-width="1.3" />
-              <text x="183" y="145" fill="#FFFFFF" font-size="8" text-anchor="middle" font-family="monospace">M</text>
+              <circle cx="125.3" cy="168.5" r="6.5" fill="rgba(76, 195, 102, 0.25)" stroke="#4CC366" stroke-width="1.2" />
+              <text x="125.3" y="171.5" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">M</text>
             </g>
             <g id="mapPoseLarge">
-              <circle cx="230" cy="142" r="7" fill="rgba(96, 165, 250, 0.25)" stroke="#60A5FA" stroke-width="1.3" />
-              <text x="230" y="145" fill="#FFFFFF" font-size="8" text-anchor="middle" font-family="monospace">L</text>
+              <circle cx="145.5" cy="168.5" r="6.5" fill="rgba(96, 165, 250, 0.25)" stroke="#60A5FA" stroke-width="1.2" />
+              <text x="145.5" y="171.5" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">L</text>
             </g>
 
             <!-- Live Arm Link & Crosshair -->
-            <line id="mapArmLink" x1="22" y1="95" x2="198" y2="95" stroke="#93C5FD" stroke-width="1.8" stroke-dasharray="3 3" />
-            <circle id="mapArmDot" cx="198" cy="95" r="5.5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="1.6" />
+            <line id="mapArmLink" x1="24" y1="110" x2="132" y2="110" stroke="#93C5FD" stroke-width="1.8" stroke-dasharray="3 3" />
+            <circle id="mapArmDot" cx="132" cy="110" r="5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="1.5" />
 
             <!-- Axis labels -->
-            <text x="167" y="186" fill="#8C8C98" font-size="9" text-anchor="middle" font-family="monospace">X: 100 → 320 mm</text>
-            <text x="46" y="24" fill="#8C8C98" font-size="8" text-anchor="end" font-family="monospace">+Y</text>
-            <text x="46" y="172" fill="#8C8C98" font-size="8" text-anchor="end" font-family="monospace">-Y</text>
+            <text x="118" y="216" fill="#8C8C98" font-size="8" text-anchor="middle" font-family="monospace">Safe Reach: R 145–310 mm</text>
+            <text x="64" y="20" fill="#8C8C98" font-size="8" text-anchor="end" font-family="monospace">+Y</text>
+            <text x="64" y="204" fill="#8C8C98" font-size="8" text-anchor="end" font-family="monospace">-Y</text>
 
-            <!-- Vertical Z Gauge: Z -60..180 mapped onto y=166..22 (height 144) -->
-            <rect x="312" y="22" width="16" height="144" rx="4" fill="#2A2A31" stroke="#3A3A41" />
-            <rect id="mapZBar" x="314" y="43" width="12" height="121" rx="3" fill="#F58B24" />
-            <text x="320" y="15" fill="#8C8C98" font-size="9" text-anchor="middle" font-family="monospace">Z</text>
-            <text id="mapZText" x="320" y="182" fill="#FFFFFF" font-size="9" text-anchor="middle" font-family="monospace">145</text>
+            <!-- Vertical Z Gauge: Z -60..150 mapped onto y=192..24 (height 168) -->
+            <rect x="226" y="24" width="16" height="168" rx="4" fill="#2A2A31" stroke="#3A3A41" />
+            <rect id="mapZBar" x="228" y="28" width="12" height="162" rx="3" fill="#F58B24" />
+            <text x="234" y="16" fill="#8C8C98" font-size="8.5" text-anchor="middle" font-family="monospace">Z</text>
+            <text id="mapZText" x="234" y="208" fill="#FFFFFF" font-size="8.5" text-anchor="middle" font-family="monospace">145</text>
           </svg>
         </div>
 

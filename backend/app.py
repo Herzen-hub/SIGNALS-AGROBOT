@@ -236,30 +236,36 @@ def create_app(
         target = "/admin.html" if _current_user(request) else "/login.html"
         return RedirectResponse(url=target, status_code=302)
 
+    _NO_CACHE_HEADERS = {"Cache-Control": "no-cache"}
+
     @app.get("/login.html")
     def login_page() -> FileResponse:
-        return FileResponse(FRONTEND_DIR / "login.html")
+        return FileResponse(FRONTEND_DIR / "login.html", headers=_NO_CACHE_HEADERS)
 
     @app.get("/admin.html")
     def admin_page(request: Request) -> Response:
         if not _current_user(request):
             return RedirectResponse(url="/login.html", status_code=302)
-        return FileResponse(FRONTEND_DIR / "admin.html")
+        return FileResponse(FRONTEND_DIR / "admin.html", headers=_NO_CACHE_HEADERS)
 
     @app.get("/control.html")
     def control_page(request: Request) -> Response:
         if not _current_user(request):
             return RedirectResponse(url="/login.html", status_code=302)
-        return FileResponse(FRONTEND_DIR / "control.html")
+        return FileResponse(FRONTEND_DIR / "control.html", headers=_NO_CACHE_HEADERS)
 
     def _serve_static_file(
-        base_dir: Path, filename: str, media_type: str | None = None
+        base_dir: Path,
+        filename: str,
+        media_type: str | None = None,
+        no_cache: bool = False,
     ) -> FileResponse:
         resolved = (base_dir / filename).resolve()
         root = base_dir.resolve()
         if root not in resolved.parents or not resolved.is_file():
             raise HTTPException(status_code=404, detail="Asset not found.")
-        return FileResponse(resolved, media_type=media_type)
+        headers = _NO_CACHE_HEADERS if no_cache else None
+        return FileResponse(resolved, media_type=media_type, headers=headers)
 
     @app.get("/assets/{filename:path}")
     def asset_file(filename: str) -> FileResponse:
@@ -268,12 +274,12 @@ def create_app(
     @app.get("/styles/{filename:path}")
     def style_file(filename: str) -> FileResponse:
         mt = "text/css; charset=utf-8" if filename.endswith(".css") else None
-        return _serve_static_file(STYLES_DIR, filename, media_type=mt)
+        return _serve_static_file(STYLES_DIR, filename, media_type=mt, no_cache=True)
 
     @app.get("/js/{filename:path}")
     def js_file(filename: str) -> FileResponse:
         mt = "text/javascript; charset=utf-8" if filename.endswith(".js") else None
-        return _serve_static_file(JS_DIR, filename, media_type=mt)
+        return _serve_static_file(JS_DIR, filename, media_type=mt, no_cache=True)
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:

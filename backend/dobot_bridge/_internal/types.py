@@ -45,7 +45,7 @@ class ArmPose:
 
 @dataclass(frozen=True)
 class WorkspaceBounds:
-    """Inclusive Cartesian and rotation limits for Dobot Magician Lite."""
+    """Inclusive Cartesian, radial-reach, and rotation limits for Dobot Magician Lite."""
 
     x_min: float
     x_max: float
@@ -55,9 +55,26 @@ class WorkspaceBounds:
     z_max: float
     r_min: float = -90.0
     r_max: float = 90.0
+    radius_min: float = 145.0
+    radius_max: float = 310.0
+
+    def to_dict(self) -> dict[str, float]:
+        """Serialize bounds for UI workspace rendering and client validation."""
+        return {
+            "xMin": self.x_min,
+            "xMax": self.x_max,
+            "yMin": self.y_min,
+            "yMax": self.y_max,
+            "zMin": self.z_min,
+            "zMax": self.z_max,
+            "rMin": self.r_min,
+            "rMax": self.r_max,
+            "radiusMin": self.radius_min,
+            "radiusMax": self.radius_max,
+        }
 
     def validate(self, pose: ArmPose) -> None:
-        """Validate pose finiteness and workspace bounds."""
+        """Validate pose finiteness, Cartesian box, radial reach ring, and rotation bounds."""
         for axis, val in (("x", pose.x), ("y", pose.y), ("z", pose.z), ("r", pose.r)):
             if not math.isfinite(val):
                 raise WorkspaceError(f"Coordinate {axis} must be a finite number.")
@@ -77,6 +94,51 @@ class WorkspaceBounds:
             raise WorkspaceError(
                 f"R={pose.r:.1f}deg is outside workspace bounds [{self.r_min}, {self.r_max}]."
             )
+        radius = math.hypot(pose.x, pose.y)
+        if radius < self.radius_min:
+            raise WorkspaceError(
+                f"Radial reach {radius:.1f}mm is inside inner joint limit ({self.radius_min:.0f}mm)."
+            )
+        if radius > self.radius_max:
+            raise WorkspaceError(
+                f"Radial reach {radius:.1f}mm exceeds outer arm reach ({self.radius_max:.0f}mm)."
+            )
+
+    def axis_block_reason(self, pose: ArmPose, axis: str) -> str | None:
+        """Return a human-readable reason if jogging further along `axis` would exceed limits."""
+        if axis == "x+" and pose.x >= self.x_max:
+            return f"X is already at upper workspace bound ({self.x_max:.0f}mm)."
+        if axis == "x-" and pose.x <= self.x_min:
+            return f"X is already at lower workspace bound ({self.x_min:.0f}mm)."
+        if axis == "y+" and pose.y >= self.y_max:
+            return f"Y is already at upper workspace bound ({self.y_max:.0f}mm)."
+        if axis == "y-" and pose.y <= self.y_min:
+            return f"Y is already at lower workspace bound ({self.y_min:.0f}mm)."
+        if axis == "z+" and pose.z >= self.z_max:
+            return f"Z is already at upper workspace bound ({self.z_max:.0f}mm)."
+        if axis == "z-" and pose.z <= self.z_min:
+            return f"Z is already at lower workspace bound ({self.z_min:.0f}mm)."
+        if axis == "r+" and pose.r >= self.r_max:
+            return f"R is already at upper rotation bound ({self.r_max:.0f}deg)."
+        if axis == "r-" and pose.r <= self.r_min:
+            return f"R is already at lower rotation bound ({self.r_min:.0f}deg)."
+
+        radius = math.hypot(pose.x, pose.y)
+        dr = 0.0
+        if axis == "x+":
+            dr = pose.x
+        elif axis == "x-":
+            dr = -pose.x
+        elif axis == "y+":
+            dr = pose.y
+        elif axis == "y-":
+            dr = -pose.y
+
+        if radius >= self.radius_max and dr > 0:
+            return f"Radial reach {radius:.1f}mm is at outer arm limit ({self.radius_max:.0f}mm)."
+        if radius <= self.radius_min and dr < 0:
+            return f"Radial reach {radius:.1f}mm is at inner joint limit ({self.radius_min:.0f}mm)."
+        return None
 
 
 @dataclass(frozen=True)

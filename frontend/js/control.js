@@ -12,9 +12,14 @@ const $ = (id) => document.getElementById(id);
 const BOUNDS = {
   x: [100, 320],
   y: [-220, 220],
-  z: [-60, 180],
+  z: [-60, 150],
   r: [-90, 90],
+  radius: [145, 310],
 };
+
+const MAP_BASE_X = 24;
+const MAP_BASE_Y = 110;
+const MAP_SCALE = 0.45;
 
 const WRIST_STEP_DEG = 15;
 const HOLD_KEEPALIVE_MS = 400;
@@ -114,14 +119,44 @@ function updateAxisMeter(axis, value) {
 }
 
 function mapX(x) {
-  const [min, max] = BOUNDS.x;
-  return 52 + clamp((x - min) / (max - min), 0, 1) * 230;
+  return clamp(MAP_BASE_X + x * MAP_SCALE, 10, 195);
 }
 
 function mapY(y) {
-  const [min, max] = BOUNDS.y;
-  // +Y (Left) maps to top (16), -Y (Right) maps to bottom (174).
-  return 16 + clamp((max - y) / (max - min), 0, 1) * 158;
+  // +Y (robot left) maps upward, -Y (robot right) maps downward at uniform scale.
+  return clamp(MAP_BASE_Y - y * MAP_SCALE, 8, 212);
+}
+
+function syncMapBounds(bounds) {
+  if (!bounds) return;
+  BOUNDS.x = [Number(bounds.xMin), Number(bounds.xMax)];
+  BOUNDS.y = [Number(bounds.yMin), Number(bounds.yMax)];
+  BOUNDS.z = [Number(bounds.zMin), Number(bounds.zMax)];
+  BOUNDS.r = [Number(bounds.rMin), Number(bounds.rMax)];
+  BOUNDS.radius = [Number(bounds.radiusMin), Number(bounds.radiusMax)];
+
+  const rOut = BOUNDS.radius[1] * MAP_SCALE;
+  const rIn = BOUNDS.radius[0] * MAP_SCALE;
+  for (const id of ['mapSafeZone', 'mapOuterArc']) {
+    const el = $(id);
+    if (el) el.setAttribute('r', rOut.toFixed(2));
+  }
+  for (const id of ['mapInnerMask', 'mapInnerArc']) {
+    const el = $(id);
+    if (el) el.setAttribute('r', rIn.toFixed(2));
+  }
+  const clip = $('mapClipRect');
+  if (clip) {
+    const x1 = MAP_BASE_X + BOUNDS.x[0] * MAP_SCALE;
+    const x2 = MAP_BASE_X + BOUNDS.x[1] * MAP_SCALE;
+    const y1 = MAP_BASE_Y - BOUNDS.y[1] * MAP_SCALE;
+    const y2 = MAP_BASE_Y - BOUNDS.y[0] * MAP_SCALE;
+    clip.setAttribute('x', x1.toFixed(2));
+    clip.setAttribute('y', y1.toFixed(2));
+    clip.setAttribute('width', Math.max(1, x2 - x1).toFixed(2));
+    clip.setAttribute('height', Math.max(1, y2 - y1).toFixed(2));
+  }
+  $('tz').max = String(BOUNDS.z[1]);
 }
 
 function positionCircleGroup(groupId, pose) {
@@ -163,15 +198,16 @@ function drawArmPositionOnMap(pos) {
 
   const [zMin, zMax] = BOUNDS.z;
   const zFrac = clamp((pos.z - zMin) / (zMax - zMin), 0, 1);
-  const zHeight = Math.max(4, zFrac * 140);
-  const zTop = 164 - zHeight;
+  const zHeight = Math.max(4, zFrac * 164);
+  const zTop = 190 - zHeight;
   const zBar = $('mapZBar');
   if (zBar) {
     zBar.setAttribute('y', zTop.toFixed(1));
     zBar.setAttribute('height', zHeight.toFixed(1));
   }
+  const reach = Math.hypot(pos.x, pos.y);
   $('mapZText').textContent = `${Math.round(pos.z)}`;
-  $('mapCoordBadge').textContent = `X ${pos.x.toFixed(1)} · Y ${pos.y.toFixed(1)} · Z ${pos.z.toFixed(1)}`;
+  $('mapCoordBadge').textContent = `Reach ${Math.round(reach)} / ${Math.round(BOUNDS.radius[1])} mm · Z ${Math.round(pos.z)}`;
 }
 
 function scheduleMapAnimation() {
@@ -268,6 +304,10 @@ function renderState(s) {
   if (s.speedRatio !== undefined && document.activeElement !== $('speedSlider')) {
     $('speedSlider').value = String(s.speedRatio);
     $('speedValue').textContent = `${s.speedRatio}%`;
+  }
+
+  if (s.bounds) {
+    syncMapBounds(s.bounds);
   }
 
   if (s.poses) {
@@ -598,6 +638,12 @@ function validateMoveForm() {
     }
   } else {
     syncFieldValidity(tr, null, '');
+  }
+  const reach = Math.hypot(Number(tx.value), Number(ty.value));
+  const [rMin, rMax] = BOUNDS.radius;
+  if (reach < rMin || reach > rMax) {
+    moveErr.textContent = `Radial reach ${reach.toFixed(1)}mm must stay within [${rMin}, ${rMax}] mm to avoid joint limits.`;
+    return false;
   }
   moveErr.textContent = '';
   return true;

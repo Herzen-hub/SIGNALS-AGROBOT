@@ -136,25 +136,7 @@ class VersePyBridgeDriver:
         return False
 
     def _at_bound_for_axis_locked(self, axis: str) -> str | None:
-        p = self._pose
-        b = self._bounds
-        if axis == "x+" and p.x >= b.x_max:
-            return f"X is already at upper workspace bound ({b.x_max}mm)."
-        if axis == "x-" and p.x <= b.x_min:
-            return f"X is already at lower workspace bound ({b.x_min}mm)."
-        if axis == "y+" and p.y >= b.y_max:
-            return f"Y is already at upper workspace bound ({b.y_max}mm)."
-        if axis == "y-" and p.y <= b.y_min:
-            return f"Y is already at lower workspace bound ({b.y_min}mm)."
-        if axis == "z+" and p.z >= b.z_max:
-            return f"Z is already at upper workspace bound ({b.z_max}mm)."
-        if axis == "z-" and p.z <= b.z_min:
-            return f"Z is already at lower workspace bound ({b.z_min}mm)."
-        if axis == "r+" and p.r >= b.r_max:
-            return f"R is already at upper rotation bound ({b.r_max}deg)."
-        if axis == "r-" and p.r <= b.r_min:
-            return f"R is already at lower rotation bound ({b.r_min}deg)."
-        return None
+        return self._bounds.axis_block_reason(self._pose, axis)
 
     def _apply_telemetry_locked(
         self,
