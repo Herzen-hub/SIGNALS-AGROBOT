@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgroBotics — Admin Control</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            min-height: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #121216;
+            color: #FFFFFF;
+            box-sizing: border-box;
+        }
+
+        *, *::before, *::after {
+            box-sizing: inherit;
+        }
+
+        /* Top Bar */
+        .top-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            padding: 16px 32px;
+            background-color: #1A1A20;
+            border-bottom: 1px solid #3A3A41;
+        }
+
+        .brand-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon {
+            width: 32px;
+            height: auto;
+        }
+
+        .logo-text {
+            font-size: 20px;
+            font-weight: 700;
+            color: #FFFFFF;
+        }
+
+        .logo-text span {
+            color: #F58B24;
+        }
+
+        .divider {
+            color: #3A3A41;
+            font-size: 20px;
+        }
+
+        .page-title {
+            font-size: 16px;
+            font-weight: 500;
+            color: #A0A0A8;
+            margin: 0;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        /* Pills */
+        .pill {
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            background-color: #2A2A31;
+            border: 1px solid #3A3A41;
+            color: #A0A0A8;
+        }
+
+        .pill.auto {
+            background-color: rgba(46, 160, 67, 0.15);
+            border-color: #2EA043;
+            color: #4CC366;
+        }
+
+        .pill.off {
+            background-color: rgba(218, 54, 51, 0.15);
+            border-color: #DA3633;
+            color: #F85149;
+        }
+
+        .pill.sim {
+            background-color: rgba(245, 139, 36, 0.15);
+            border-color: #F58B24;
+            color: #F58B24;
+        }
+
+        /* Layout */
+        .dashboard-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+            gap: 20px;
+            padding: 24px 32px;
+            max-width: 1280px;
+            margin: 0 auto;
+        }
+
+        .panel-card {
+            background-color: #1A1A20;
+            border: 1px solid #3A3A41;
+            border-radius: 12px;
+            padding: 24px;
+        }
+
+        .panel-card.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .panel-card.span-2 {
+            grid-column: span 2;
+        }
+
+        @media (max-width: 900px) {
+            .panel-card.span-2 {
+                grid-column: span 1;
+            }
+        }
+
+        .card-header-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .card-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #FFFFFF;
+            margin: 0 0 16px 0;
+        }
+
+        .card-header-row .card-title {
+            margin-bottom: 0;
+        }
+
+        .card-sub-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: #A0A0A8;
+            margin: 22px 0 12px 0;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* Camera Vision Feed */
+        .camera-viewport {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            background-color: #0D0D10;
+            border: 1px solid #3A3A41;
+            border-radius: 10px;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .camera-stream {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .camera-canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        .camera-hud-top {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            right: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+            font-family: ui-monospace, Consolas, monospace;
+            font-size: 12px;
+        }
+
+        .hud-badge {
+            background-color: rgba(18, 18, 22, 0.85);
+            border: 1px solid #3A3A41;
+            padding: 4px 10px;
+            border-radius: 6px;
+            color: #FFFFFF;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .live-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #4CC366;
+        }
+
+        .live-dot.offline {
+            background-color: #F85149;
+        }
+
+        .detection-bar {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin-top: 14px;
+        }
+
+        @media (max-width: 600px) {
+            .detection-bar {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        /* Buttons */
+        .btn {
+            font-family: inherit;
+            font-size: 15px;
+            font-weight: 600;
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: 1px solid #3A3A41;
+            background-color: #2A2A31;
+            color: #FFFFFF;
+            cursor: pointer;
+            min-height: 48px;
+            transition: background-color 0.15s, border-color 0.15s;
+        }
+
+        .btn:hover {
+            background-color: #3A3A41;
+            border-color: #52525B;
+        }
+
+        .btn:focus-visible, .input-field:focus-visible {
+            outline: 2px solid #F58B24;
+            outline-offset: 2px;
+        }
+
+        .btn-primary {
+            background-color: #F58B24;
+            border-color: #F58B24;
+            color: #FFFFFF;
+        }
+
+        .btn-primary:hover {
+            background-color: #E07D1F;
+            border-color: #E07D1F;
+        }
+
+        .btn-manual {
+            background-color: rgba(96, 165, 250, 0.15);
+            border-color: #60A5FA;
+            color: #93C5FD;
+        }
+
+        .btn-manual:hover {
+            background-color: rgba(96, 165, 250, 0.28);
+            border-color: #93C5FD;
+        }
+
+        .btn-stop {
+            width: 100%;
+            background-color: #DA3633;
+            border-color: #DA3633;
+            color: #FFFFFF;
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            min-height: 64px;
+        }
+
+        .btn-stop:hover {
+            background-color: #B62324;
+            border-color: #B62324;
+        }
+
+        .btn-sm {
+            min-height: 36px;
+            padding: 6px 14px;
+            font-size: 13px;
+        }
+
+        .stop-disclaimer {
+            margin: 10px 0 0 0;
+            color: #A0A0A8;
+            font-size: 13px;
+        }
+
+        /* Grids & Stats */
+        .button-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 12px;
+        }
+
+        .button-row > * {
+            flex: 1;
+        }
+
+        .stat-grid-4 {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            text-align: center;
+        }
+
+        .stat-grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            text-align: center;
+        }
+
+        .stat-box {
+            background-color: #2A2A31;
+            border: 1px solid #3A3A41;
+            border-radius: 8px;
+            padding: 12px 8px;
+            text-align: center;
+        }
+
+        .stat-value {
+            display: block;
+            font-size: 20px;
+            font-weight: 700;
+            color: #FFFFFF;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stat-value.large {
+            font-size: 30px;
+        }
+
+        .stat-value.small { color: #F58B24; }
+        .stat-value.medium { color: #4CC366; }
+        .stat-value.large-size { color: #60A5FA; }
+
+        .stat-label {
+            display: block;
+            font-size: 12px;
+            color: #A0A0A8;
+            margin-top: 4px;
+        }
+
+        /* Inputs */
+        .xyz-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+        }
+
+        .input-label {
+            display: block;
+            font-size: 13px;
+            color: #A0A0A8;
+            margin-bottom: 6px;
+        }
+
+        .input-field {
+            width: 100%;
+            padding: 12px;
+            background-color: #2A2A31;
+            border: 1px solid #3A3A41;
+            border-radius: 8px;
+            color: #FFFFFF;
+            font-size: 16px;
+        }
+
+        .input-field:focus {
+            outline: none;
+            border-color: #F58B24;
+        }
+
+        .meta-line {
+            margin-top: 14px;
+            font-size: 13px;
+            color: #A0A0A8;
+        }
+
+        .meta-line span {
+            color: #FFFFFF;
+            font-weight: 600;
+        }
+
+        .error-text {
+            color: #F85149;
+            font-size: 14px;
+            font-weight: 600;
+            min-height: 20px;
+            margin: 12px 0 0 0;
+        }
+
+        .activity-log {
+            margin: 0;
+            padding: 12px;
+            list-style: none;
+            background-color: #121216;
+            border: 1px solid #3A3A41;
+            border-radius: 8px;
+            font-family: ui-monospace, Consolas, "Courier New", monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #A0A0A8;
+            max-height: 210px;
+            overflow-y: auto;
+        }
+
+        .activity-log li {
+            border-bottom: 1px solid #2A2A31;
+            padding: 4px 0;
+        }
+
+        .activity-log li:last-child {
+            border-bottom: none;
+        }
+
+        @media (max-width: 768px) {
+            .top-header {
+                padding: 16px 20px;
+            }
+            .dashboard-container {
+                padding: 16px 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <header class="top-header">
+        <div class="brand-group">
+            <img src="logo.jpg" alt="AgroBotics Logo" class="logo-icon">
+            <div class="logo-text"><span>Agro</span>Botics</div>
+            <span class="divider">/</span>
+            <h1 class="page-title">Admin Control — Dobot Mango Sorter</h1>
+        </div>
+
+        <div class="header-actions">
+            <span id="sim" class="pill sim" hidden>Simulation</span>
+            <span id="mode" class="pill">Connecting…</span>
+            <button type="button" class="btn btn-sm btn-manual" id="manualBtn" onclick="openManualPage()">Manual</button>
+            <button type="button" class="btn btn-sm" id="simToggleBtn" onclick="toggleDemoMode()">Demo Mode: Off</button>
+            <button type="button" class="btn btn-sm" id="logoutBtn" onclick="logout()">Log out</button>
+        </div>
+    </header>
+
+    <main class="dashboard-container">
+
+        <!-- Emergency Stop -->
+        <section class="panel-card full-width">
+            <button type="button" class="btn btn-stop" onclick="post('stop')">EMERGENCY STOP</button>
+            <p class="stop-disclaimer">Immediately pauses auto sorting, halts arm motion, and opens the claw. Does not replace a physical hardware E-stop.</p>
+        </section>
+
+        <!-- Vision & Mango Size Recognition Camera -->
+        <section class="panel-card span-2">
+            <div class="card-header-row">
+                <h2 class="card-title">Vision Recognition Camera</h2>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <button type="button" class="btn btn-sm" id="overlayBtn" onclick="toggleOverlay()">Boxes: On</button>
+                    <button type="button" class="btn btn-sm" onclick="post('calibrate-cam')">Calibrate ROI</button>
+                </div>
+            </div>
+
+            <div class="camera-viewport">
+                <img id="camFeed" class="camera-stream" src="/api/video_feed" alt="Live conveyor camera feed" onerror="handleStreamError()">
+                <canvas id="camOverlay" class="camera-canvas" width="800" height="450"></canvas>
+
+                <div class="camera-hud-top">
+                    <span class="hud-badge">
+                        <span id="camDot" class="live-dot"></span>
+                        <span id="camStatusText">CAM-01 • OVERHEAD CONVEYOR</span>
+                    </span>
+                    <span class="hud-badge" id="camFps">30 FPS • 1280×720</span>
+                </div>
+            </div>
+
+            <div class="detection-bar">
+                <div class="stat-box">
+                    <b id="det-class" class="stat-value small">–</b>
+                    <span class="stat-label">Detected Size</span>
+                </div>
+                <div class="stat-box">
+                    <b id="det-dims" class="stat-value">–</b>
+                    <span class="stat-label">Dimensions (mm)</span>
+                </div>
+                <div class="stat-box">
+                    <b id="det-conf" class="stat-value">–</b>
+                    <span class="stat-label">Confidence</span>
+                </div>
+                <div class="stat-box">
+                    <b id="det-target" class="stat-value">–</b>
+                    <span class="stat-label">Pick Coords (X, Y)</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Auto Sorting & Counters -->
+        <section class="panel-card">
+            <h2 class="card-title">Autonomous Sorting</h2>
+            <div class="button-row" style="margin-top: 0;">
+                <button type="button" class="btn btn-primary" onclick="post('auto', { on: true })">Start sorting</button>
+                <button type="button" class="btn" onclick="post('auto', { on: false })">Pause</button>
+            </div>
+
+            <h3 class="card-sub-title">Mangoes Sorted by Size</h3>
+            <div class="stat-grid-3">
+                <div class="stat-box">
+                    <b id="c-small" class="stat-value large small">0</b>
+                    <span class="stat-label">Small (&lt;95mm)</span>
+                </div>
+                <div class="stat-box">
+                    <b id="c-medium" class="stat-value large medium">0</b>
+                    <span class="stat-label">Medium (95–115mm)</span>
+                </div>
+                <div class="stat-box">
+                    <b id="c-large" class="stat-value large large-size">0</b>
+                    <span class="stat-label">Large (&gt;115mm)</span>
+                </div>
+            </div>
+
+            <div class="button-row">
+                <button type="button" class="btn" onclick="post('reset-counts')">Reset counts</button>
+            </div>
+
+            <h3 class="card-sub-title">Size Thresholds (Length mm)</h3>
+            <div class="xyz-grid">
+                <div>
+                    <label for="th-small" class="input-label">Small Max</label>
+                    <input id="th-small" type="number" class="input-field" value="95">
+                </div>
+                <div>
+                    <label for="th-med" class="input-label">Medium Max</label>
+                    <input id="th-med" type="number" class="input-field" value="115">
+                </div>
+                <div style="display: flex; align-items: flex-end;">
+                    <button type="button" class="btn" style="width: 100%;" onclick="post('thresholds', { smallMax: +$('th-small').value, medMax: +$('th-med').value })">Save</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Dobot Position & Quick Manual Launcher -->
+        <section class="panel-card">
+            <div class="card-header-row">
+                <h2 class="card-title">Dobot Position (mm)</h2>
+                <button type="button" class="btn btn-sm btn-manual" onclick="openManualPage()">Open Manual Page</button>
+            </div>
+            <div class="stat-grid-4">
+                <div class="stat-box"><b id="px" class="stat-value">–</b><span class="stat-label">X</span></div>
+                <div class="stat-box"><b id="py" class="stat-value">–</b><span class="stat-label">Y</span></div>
+                <div class="stat-box"><b id="pz" class="stat-value">–</b><span class="stat-label">Z</span></div>
+                <div class="stat-box"><b id="pr" class="stat-value">–</b><span class="stat-label">R</span></div>
+            </div>
+            <p class="meta-line">Claw Gripper: <span id="clawState">OPEN</span></p>
+            <p class="stop-disclaimer">Press <strong>Manual</strong> in the top bar or above to open the dedicated manual arm control page.</p>
+        </section>
+
+        <!-- Wireless & System Log -->
+        <section class="panel-card">
+            <h2 class="card-title">Wireless & Activity Log</h2>
+            <ul id="log" class="activity-log"></ul>
+            <p id="err" class="error-text" role="alert"></p>
+        </section>
+
+    </main>
+
+    <script>
+        const $ = id => document.getElementById(id);
+        const LOGIN_PAGE_URL = 'login.html'; // Change to '/' if your server serves login at root
+        const MANUAL_PAGE_URL = 'control.html';
+
+        function toLogin() {
+            sessionStorage.removeItem('agrobotics_auth');
+            localStorage.removeItem('agrobotics_auth');
+            window.location.replace(LOGIN_PAGE_URL);
+        }
+
+        let demoMode = false;
+        let showBoxes = true;
+        let streamOffline = false;
+        let lastLiveDetection = null;
+
+        let simState = {
+            mode: 'idle',
+            sim: true,
+            clawClosed: false,
+            pos: { x: 200, y: 0, z: 50, r: 0 },
+            counts: { small: 0, medium: 0, large: 0 },
+            detection: {
+                label: 'MEDIUM',
+                lengthMm: 106,
+                widthMm: 78,
+                confidence: 97.4,
+                pickX: 215,
+                pickY: -18,
+                box: { x: 0.42, y: 0.34, w: 0.16, h: 0.28 }
+            },
+            log: ['[Ready] Vision & Dobot simulator ready. Toggle Demo Mode to preview live recognition.']
+        };
+
+        async function openManualPage() {
+            try {
+                await fetch('/api/auto', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ on: false })
+                });
+            } catch (e) {}
+            window.location.href = MANUAL_PAGE_URL;
+        }
+
+        function addSimLog(msg) {
+            const time = new Date().toLocaleTimeString();
+            simState.log.unshift(`[${time}] ${msg}`);
+            simState.log = simState.log.slice(0, 30);
+        }
+
+        function handleStreamError() {
+            streamOffline = true;
+            $('camFeed').style.display = 'none';
+            $('camDot').classList.add('offline');
+            $('camStatusText').textContent = demoMode ? 'CAM-01 • SIMULATED VISION FEED' : 'CAM-01 • NO VIDEO STREAM (/api/video_feed)';
+            drawOverlay(demoMode ? simState.detection : null, true);
+        }
+
+        function toggleOverlay() {
+            showBoxes = !showBoxes;
+            $('overlayBtn').textContent = `Boxes: ${showBoxes ? 'On' : 'Off'}`;
+            drawOverlay(demoMode ? simState.detection : lastLiveDetection, streamOffline);
+        }
+
+        function drawOverlay(det, drawSyntheticBg) {
+            const canvas = $('camOverlay');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width;
+            const H = canvas.height;
+            ctx.clearRect(0, 0, W, H);
+
+            if (drawSyntheticBg) {
+                ctx.fillStyle = '#14161B';
+                ctx.fillRect(0, 0, W, H);
+
+                ctx.fillStyle = '#1E2128';
+                ctx.fillRect(0, H * 0.2, W, H * 0.6);
+                ctx.strokeStyle = '#2E323D';
+                ctx.lineWidth = 2;
+                for (let x = 20; x < W; x += 44) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, H * 0.2);
+                    ctx.lineTo(x, H * 0.8);
+                    ctx.stroke();
+                }
+
+                ctx.setLineDash([8, 6]);
+                ctx.strokeStyle = 'rgba(245, 139, 36, 0.55)';
+                ctx.strokeRect(W * 0.3, H * 0.24, W * 0.4, H * 0.52);
+                ctx.setLineDash([]);
+                ctx.fillStyle = 'rgba(245, 139, 36, 0.85)';
+                ctx.font = '12px monospace';
+                ctx.fillText('DOBOT PICKUP ZONE (ROI)', W * 0.31, H * 0.22);
+
+                if (!demoMode) {
+                    ctx.fillStyle = '#A0A0A8';
+                    ctx.font = '15px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('Waiting for camera stream at /api/video_feed — enable Demo Mode to preview', W / 2, H / 2);
+                    ctx.textAlign = 'left';
+                    return;
+                }
+
+                if (det && det.box) {
+                    const cx = (det.box.x + det.box.w / 2) * W;
+                    const cy = (det.box.y + det.box.h / 2) * H;
+                    const rx = (det.box.w * W) * 0.42;
+                    const ry = (det.box.h * H) * 0.44;
+                    const grad = ctx.createRadialGradient(cx - rx * 0.25, cy - ry * 0.25, 6, cx, cy, Math.max(rx, ry));
+                    grad.addColorStop(0, '#FDBA2D');
+                    grad.addColorStop(1, '#D97706');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.ellipse(cx, cy, rx, ry, 0.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            if (!showBoxes || !det || !det.box) return;
+
+            const colors = { SMALL: '#F58B24', MEDIUM: '#4CC366', LARGE: '#60A5FA' };
+            const color = colors[(det.label || '').toUpperCase()] || '#F58B24';
+
+            const bx = det.box.x * W;
+            const by = det.box.y * H;
+            const bw = det.box.w * W;
+            const bh = det.box.h * H;
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.strokeRect(bx, by, bw, bh);
+
+            const cx = bx + bw / 2;
+            const cy = by + bh / 2;
+            ctx.beginPath();
+            ctx.moveTo(cx - 10, cy); ctx.lineTo(cx + 10, cy);
+            ctx.moveTo(cx, cy - 10); ctx.lineTo(cx, cy + 10);
+            ctx.stroke();
+
+            const tag = `${det.label} • ${det.lengthMm}×${det.widthMm}mm (${det.confidence}%)`;
+            ctx.font = 'bold 13px monospace';
+            const textW = ctx.measureText(tag).width + 14;
+            ctx.fillStyle = color;
+            ctx.fillRect(bx, Math.max(0, by - 24), textW, 24);
+            ctx.fillStyle = '#121216';
+            ctx.fillText(tag, bx + 7, Math.max(16, by - 7));
+        }
+
+        function toggleDemoMode() {
+            demoMode = !demoMode;
+            $('simToggleBtn').textContent = `Demo Mode: ${demoMode ? 'On' : 'Off'}`;
+            $('err').textContent = '';
+            if (demoMode && streamOffline) {
+                $('camStatusText').textContent = 'CAM-01 • SIMULATED VISION FEED';
+            }
+            addSimLog(demoMode ? 'Demo Mode enabled (local vision + Dobot simulation).' : 'Demo Mode disabled (polling /api/status).');
+            refresh();
+        }
+
+        function handleSimCommand(path, body) {
+            if (path === 'stop') {
+                simState.mode = 'idle';
+                simState.clawClosed = false;
+                addSimLog('STOP command sent -> Auto sorting stopped, claw OPEN.');
+            } else if (path === 'auto') {
+                simState.mode = body.on ? 'auto' : 'idle';
+                addSimLog(body.on ? 'Autonomous camera-guided sorting started.' : 'Autonomous sorting paused.');
+            } else if (path === 'reset-counts') {
+                simState.counts = { small: 0, medium: 0, large: 0 };
+                addSimLog('Mango size counters reset to 0.');
+            } else if (path === 'calibrate-cam') {
+                addSimLog('Camera pickup ROI & pixel-to-mm scale calibrated.');
+            } else if (path === 'thresholds') {
+                addSimLog(`Updated thresholds: Small < ${body.smallMax}mm, Medium ≤ ${body.medMax}mm.`);
+            }
+        }
+
+        async function post(path, body = {}) {
+            $('err').textContent = '';
+            if (demoMode) {
+                handleSimCommand(path, body);
+                refresh();
+                return;
+            }
+            try {
+                const r = await fetch('/api/' + path, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                if (r.status === 401) { toLogin(); return; }
+                if (!r.ok) {
+                    const e = await r.json();
+                    $('err').textContent = e.detail || 'Command failed';
+                }
+            } catch (e) {
+                $('err').textContent = 'Cannot reach the arm computer over the wireless link. Enable Demo Mode to test locally.';
+            }
+            refresh();
+        }
+
+        function renderState(s) {
+            const m = $('mode');
+            m.textContent = s.mode === 'auto' ? 'Sorting' : 'Idle';
+            m.className = 'pill ' + (s.mode === 'auto' ? 'auto' : '');
+            $('sim').hidden = !s.sim;
+
+            const isClosed = Boolean(s.clawClosed ?? s.claw);
+            $('clawState').textContent = isClosed ? 'CLOSED' : 'OPEN';
+
+            for (const k of 'xyzr') $('p' + k).textContent = s.pos[k];
+            for (const k in s.counts) {
+                const el = $('c-' + k);
+                if (el) el.textContent = s.counts[k];
+            }
+
+            if (s.detection) {
+                lastLiveDetection = s.detection;
+                const lbl = (s.detection.label || '–').toUpperCase();
+                const clsEl = $('det-class');
+                clsEl.textContent = lbl;
+                clsEl.className = 'stat-value ' + (lbl === 'SMALL' ? 'small' : lbl === 'MEDIUM' ? 'medium' : 'large-size');
+                $('det-dims').textContent = `${s.detection.lengthMm} × ${s.detection.widthMm}`;
+                $('det-conf').textContent = `${s.detection.confidence}%`;
+                $('det-target').textContent = `${s.detection.pickX}, ${s.detection.pickY}`;
+                drawOverlay(s.detection, streamOffline);
+            }
+
+            $('log').innerHTML = s.log.map(l => '<li>' + String(l).replace(/</g, '&lt;') + '</li>').join('');
+        }
+
+        async function refresh() {
+            if (demoMode) {
+                if (simState.mode === 'auto' && Math.random() < 0.45) {
+                    const samples = [
+                        { label: 'SMALL', lengthMm: 86, widthMm: 64, confidence: 96.8, pickX: 192, pickY: 14, box: { x: 0.34, y: 0.38, w: 0.13, h: 0.22 } },
+                        { label: 'MEDIUM', lengthMm: 105, widthMm: 77, confidence: 98.1, pickX: 214, pickY: -12, box: { x: 0.43, y: 0.33, w: 0.16, h: 0.27 } },
+                        { label: 'LARGE', lengthMm: 126, widthMm: 89, confidence: 99.0, pickX: 230, pickY: 22, box: { x: 0.50, y: 0.30, w: 0.19, h: 0.32 } }
+                    ];
+                    const det = samples[Math.floor(Math.random() * samples.length)];
+                    simState.detection = det;
+                    simState.pos = { x: det.pickX, y: det.pickY, z: 32, r: 0 };
+                    simState.clawClosed = true;
+                    simState.counts[det.label.toLowerCase()] += 1;
+                    addSimLog(`Vision: ${det.label} (${det.lengthMm}mm) -> Claw picked & sorted.`);
+                }
+                renderState(simState);
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/status');
+                if (res.status === 401) { toLogin(); return; }
+                const s = await res.json();
+                renderState(s);
+            } catch (e) {
+                const m = $('mode');
+                m.textContent = 'Link lost';
+                m.className = 'pill off';
+                drawOverlay(null, streamOffline);
+            }
+        }
+
+        async function logout() {
+            const btn = $('logoutBtn');
+            if (btn) btn.disabled = true;
+            try {
+                await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+            } catch (e) {
+                // Continue to login page even if backend is offline or running statically
+            }
+            toLogin();
+        }
+
+        setInterval(refresh, 1000);
+        refresh();
+    </script>
+
+</body>
+</html>

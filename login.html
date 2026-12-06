@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgroBotics Login</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            box-sizing: border-box;
+        }
+
+        *, *::before, *::after {
+            box-sizing: inherit;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+            width: 100%;
+        }
+
+        /* Left Image Panel */
+        .image-panel {
+            flex: 1.5;
+            background-image: url('image.jpg');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+        }
+
+        /* Right Form Panel */
+        .form-panel {
+            flex: 1;
+            background-color: #121216;
+            color: #FFFFFF;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 40px;
+        }
+
+        .form-wrapper {
+            width: 100%;
+            max-width: 400px;
+            margin: 0 auto;
+        }
+
+        /* Logo */
+        .logo-container {
+            display: flex;
+            align-items: center;
+            margin-bottom: 40px;
+        }
+
+        .logo-icon {
+            width: 36px;
+            height: auto;
+            margin-right: 12px;
+        }
+
+        .logo-text {
+            font-size: 22px;
+            font-weight: 700;
+            color: #FFFFFF;
+        }
+
+        .logo-text span {
+            color: #F58B24;
+        }
+
+        /* Welcome Text */
+        .welcome-title {
+            font-size: 36px;
+            font-weight: 700;
+            margin: 0 0 8px 0;
+        }
+
+        .welcome-subtitle {
+            font-size: 16px;
+            color: #A0A0A8;
+            margin: 0 0 36px 0;
+        }
+
+        /* Form Inputs */
+        .input-group {
+            margin-bottom: 20px;
+        }
+
+        .input-label {
+            display: block;
+            font-size: 14px;
+            margin-bottom: 8px;
+            color: #FFFFFF;
+        }
+
+        .input-field {
+            width: 100%;
+            padding: 12px;
+            background-color: #2A2A31;
+            border: 1px solid #3A3A41;
+            border-radius: 8px;
+            color: #FFFFFF;
+            font-size: 16px;
+        }
+
+        .input-field:focus {
+            outline: none;
+            border-color: #F58B24;
+        }
+
+        /* Password Field with Eye Icon */
+        .password-container {
+            position: relative;
+        }
+
+        .password-container .input-field {
+            padding-right: 44px;
+        }
+
+        .eye-icon {
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            cursor: pointer;
+            color: #A0A0A8;
+            background: none;
+            border: none;
+            padding: 4px;
+            font-size: 16px;
+            line-height: 1;
+        }
+
+        /* Forgot Password Row */
+        .options-row {
+            display: flex;
+            justify-content: flex-end;
+            font-size: 14px;
+            margin-bottom: 24px;
+        }
+
+        .link-btn {
+            color: #F58B24;
+            text-decoration: none;
+            background: none;
+            border: none;
+            padding: 0;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .link-btn:hover {
+            text-decoration: underline;
+        }
+
+        /* Primary Button */
+        .login-btn {
+            width: 100%;
+            padding: 14px;
+            background-color: #F58B24;
+            border: none;
+            border-radius: 8px;
+            color: #FFFFFF;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.15s;
+        }
+
+        .login-btn:hover {
+            background-color: #e4af32;
+            color: #121216;
+        }
+
+        .status-msg {
+            font-size: 14px;
+            margin: 12px 0 0 0;
+            min-height: 20px;
+        }
+
+        .status-msg.error {
+            color: #F85149;
+        }
+
+        .status-msg.success {
+            color: #4CC366;
+        }
+
+        /* Switch Login / Register Footer */
+        .switch-mode {
+            margin-top: 20px;
+            text-align: center;
+            font-size: 14px;
+            color: #A0A0A8;
+        }
+
+        /* Responsive: Stack on smaller screens */
+        @media (max-width: 768px) {
+            .container {
+                flex-direction: column;
+            }
+            .image-panel {
+                height: 250px;
+                flex: none;
+            }
+            .form-panel {
+                flex: 1;
+                padding: 24px;
+            }
+            .welcome-title {
+                font-size: 28px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <!-- Left Panel: Image -->
+        <div class="image-panel"></div>
+
+        <!-- Right Panel: Form -->
+        <div class="form-panel">
+            <div class="form-wrapper">
+                <div class="logo-container">
+                    <img src="logo.jpg" alt="AgroBotics Logo" class="logo-icon">
+                    <div class="logo-text"><span>Agro</span>Botics</div>
+                </div>
+
+                <h1 class="welcome-title" id="formTitle">Welcome</h1>
+                <p class="welcome-subtitle" id="formSubtitle">Please enter your details to sign in</p>
+
+                <form id="authForm">
+                    <div class="input-group">
+                        <label for="user" class="input-label">User</label>
+                        <input type="text" id="user" class="input-field" placeholder="Enter your username" required>
+                    </div>
+
+                    <div class="input-group">
+                        <label for="password" class="input-label">Password</label>
+                        <div class="password-container">
+                            <input type="password" id="password" class="input-field" placeholder="••••••••" required>
+                            <button type="button" class="eye-icon" id="togglePassword" aria-label="Show or hide password">👁️</button>
+                        </div>
+                    </div>
+
+                    <div class="options-row" id="forgotRow">
+                        <a href="#" class="link-btn" style="font-weight: 400;">Forgot password?</a>
+                    </div>
+
+                    <button type="submit" class="login-btn" id="submitBtn">Sign In</button>
+                    <p id="statusMsg" class="status-msg" role="alert"></p>
+                </form>
+
+                <div class="switch-mode">
+                    <span id="switchPrompt">Don't have an account?</span>
+                    <button type="button" class="link-btn" id="toggleModeBtn">Register</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const REDIRECT_URL = 'admin.html';
+        const STORAGE_KEY = 'Storage';
+
+        // Default account + any newly registered accounts in localStorage
+        function getUsers() {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+            return { Mango: 'Dumango', ...saved };
+        }
+
+        function saveUser(username, password) {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+            saved[username] = password;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+        }
+
+        const authForm = document.getElementById('authForm');
+        const userInput = document.getElementById('user');
+        const passInput = document.getElementById('password');
+        const statusMsg = document.getElementById('statusMsg');
+        const togglePassword = document.getElementById('togglePassword');
+        const toggleModeBtn = document.getElementById('toggleModeBtn');
+        const formTitle = document.getElementById('formTitle');
+        const formSubtitle = document.getElementById('formSubtitle');
+        const submitBtn = document.getElementById('submitBtn');
+        const forgotRow = document.getElementById('forgotRow');
+        const switchPrompt = document.getElementById('switchPrompt');
+
+        let isRegisterMode = false;
+
+        function setStatus(text, type) {
+            statusMsg.textContent = text;
+            statusMsg.className = 'status-msg ' + type;
+        }
+
+        // Toggle password visibility
+        togglePassword.addEventListener('click', () => {
+            const isHidden = passInput.type === 'password';
+            passInput.type = isHidden ? 'text' : 'password';
+            togglePassword.textContent = isHidden ? '🙈' : '👁️';
+        });
+
+        // Switch between Sign In and Register views
+        toggleModeBtn.addEventListener('click', () => {
+            isRegisterMode = !isRegisterMode;
+            setStatus('', '');
+            authForm.reset();
+
+            if (isRegisterMode) {
+                formTitle.textContent = 'Create Account';
+                formSubtitle.textContent = 'Register a new username and password';
+                submitBtn.textContent = 'Register';
+                forgotRow.style.display = 'none';
+                switchPrompt.textContent = 'Already have an account?';
+                toggleModeBtn.textContent = 'Sign In';
+            } else {
+                formTitle.textContent = 'Welcome';
+                formSubtitle.textContent = 'Please enter your details to sign in';
+                submitBtn.textContent = 'Sign In';
+                forgotRow.style.display = 'flex';
+                switchPrompt.textContent = "Don't have an account?";
+                toggleModeBtn.textContent = 'Register';
+            }
+        });
+
+        // Handle Login or Registration
+        authForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const username = userInput.value.trim();
+            const password = passInput.value;
+            const users = getUsers();
+
+            if (isRegisterMode) {
+                if (!username) {
+                    setStatus('Please enter a valid username.', 'error');
+                    return;
+                }
+                if (Object.prototype.hasOwnProperty.call(users, username)) {
+                    setStatus('Username already exists. Choose another one.', 'error');
+                    return;
+                }
+
+                saveUser(username, password);
+                setStatus('Account registered! You can now sign in.', 'success');
+
+                // Switch back to Sign In mode with the new username pre-filled
+                setTimeout(() => {
+                    toggleModeBtn.click();
+                    userInput.value = username;
+                    setStatus('Account created. Enter your password to sign in.', 'success');
+                }, 900);
+            } else {
+                if (Object.prototype.hasOwnProperty.call(users, username) && users[username] === password) {
+                    sessionStorage.setItem('agrobotics_auth', '1');
+                    window.location.href = REDIRECT_URL;
+                } else {
+                    setStatus('Invalid user or password.', 'error');
+                }
+            }
+        });
+    </script>
+
+</body>
+</html>

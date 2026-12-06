@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgroBotics — Manual Dobot Control</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            min-height: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #121216;
+            color: #FFFFFF;
+            box-sizing: border-box;
+        }
+
+        *, *::before, *::after {
+            box-sizing: inherit;
+        }
+
+        /* Top Bar */
+        .top-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            padding: 16px 32px;
+            background-color: #1A1A20;
+            border-bottom: 1px solid #3A3A41;
+        }
+
+        .brand-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon {
+            width: 32px;
+            height: auto;
+        }
+
+        .logo-text {
+            font-size: 20px;
+            font-weight: 700;
+            color: #FFFFFF;
+        }
+
+        .logo-text span {
+            color: #F58B24;
+        }
+
+        .divider {
+            color: #3A3A41;
+            font-size: 20px;
+        }
+
+        .page-title {
+            font-size: 16px;
+            font-weight: 500;
+            color: #A0A0A8;
+            margin: 0;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        /* Pills */
+        .pill {
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            background-color: #2A2A31;
+            border: 1px solid #3A3A41;
+            color: #A0A0A8;
+        }
+
+        .pill.manual {
+            background-color: rgba(96, 165, 250, 0.15);
+            border-color: #60A5FA;
+            color: #93C5FD;
+        }
+
+        .pill.off {
+            background-color: rgba(218, 54, 51, 0.15);
+            border-color: #DA3633;
+            color: #F85149;
+        }
+
+        .pill.sim {
+            background-color: rgba(245, 139, 36, 0.15);
+            border-color: #F58B24;
+            color: #F58B24;
+        }
+
+        /* Layout */
+        .dashboard-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+            gap: 20px;
+            padding: 24px 32px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .panel-card {
+            background-color: #1A1A20;
+            border: 1px solid #3A3A41;
+            border-radius: 12px;
+            padding: 24px;
+        }
+
+        .panel-card.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .card-header-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .card-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #FFFFFF;
+            margin: 0 0 16px 0;
+        }
+
+        .card-header-row .card-title {
+            margin-bottom: 0;
+        }
+
+        .card-sub-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: #A0A0A8;
+            margin: 22px 0 12px 0;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* Step Selector */
+        .step-group {
+            display: inline-flex;
+            background-color: #2A2A31;
+            border: 1px solid #3A3A41;
+            border-radius: 8px;
+            padding: 3px;
+            gap: 3px;
+        }
+
+        .step-btn {
+            border: none;
+            background: transparent;
+            color: #A0A0A8;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 6px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .step-btn.active {
+            background-color: #F58B24;
+            color: #FFFFFF;
+        }
+
+        /* Buttons */
+        .btn {
+            font-family: inherit;
+            font-size: 15px;
+            font-weight: 600;
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: 1px solid #3A3A41;
+            background-color: #2A2A31;
+            color: #FFFFFF;
+            cursor: pointer;
+            min-height: 48px;
+            transition: background-color 0.15s, border-color 0.15s;
+        }
+
+        .btn:hover {
+            background-color: #3A3A41;
+            border-color: #52525B;
+        }
+
+        .btn:focus-visible, .input-field:focus-visible {
+            outline: 2px solid #F58B24;
+            outline-offset: 2px;
+        }
+
+        .btn-primary {
+            background-color: #F58B24;
+            border-color: #F58B24;
+            color: #FFFFFF;
+        }
+
+        .btn-primary:hover {
+            background-color: #E07D1F;
+            border-color: #E07D1F;
+        }
+
+        .btn-stop {
+            width: 100%;
+            background-color: #DA3633;
+            border-color: #DA3633;
+            color: #FFFFFF;
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            min-height: 64px;
+        }
+
+        .btn-stop:hover {
+            background-color: #B62324;
+            border-color: #B62324;
+        }
+
+        .btn-sm {
+            min-height: 36px;
+            padding: 6px 14px;
+            font-size: 13px;
+        }
+
+        .stop-disclaimer {
+            margin: 10px 0 0 0;
+            color: #A0A0A8;
+            font-size: 13px;
+        }
+
+        /* Grids */
+        .button-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 12px;
+        }
+
+        .button-row > * {
+            flex: 1;
+        }
+
+        .stat-grid-4 {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            text-align: center;
+        }
+
+        .stat-box {
+            background-color: #2A2A31;
+            border: 1px solid #3A3A41;
+            border-radius: 8px;
+            padding: 12px 8px;
+            text-align: center;
+        }
+
+        .stat-value {
+            display: block;
+            font-size: 22px;
+            font-weight: 700;
+            color: #FFFFFF;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stat-label {
+            display: block;
+            font-size: 12px;
+            color: #A0A0A8;
+            margin-top: 4px;
+        }
+
+        .jog-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+
+        .xyz-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+        }
+
+        .input-label {
+            display: block;
+            font-size: 13px;
+            color: #A0A0A8;
+            margin-bottom: 6px;
+        }
+
+        .input-field {
+            width: 100%;
+            padding: 12px;
+            background-color: #2A2A31;
+            border: 1px solid #3A3A41;
+            border-radius: 8px;
+            color: #FFFFFF;
+            font-size: 16px;
+        }
+
+        .input-field:focus {
+            outline: none;
+            border-color: #F58B24;
+        }
+
+        .meta-line {
+            margin-top: 14px;
+            font-size: 13px;
+            color: #A0A0A8;
+        }
+
+        .meta-line span {
+            color: #FFFFFF;
+            font-weight: 600;
+        }
+
+        .error-text {
+            color: #F85149;
+            font-size: 14px;
+            font-weight: 600;
+            min-height: 20px;
+            margin: 12px 0 0 0;
+        }
+
+        .activity-log {
+            margin: 0;
+            padding: 12px;
+            list-style: none;
+            background-color: #121216;
+            border: 1px solid #3A3A41;
+            border-radius: 8px;
+            font-family: ui-monospace, Consolas, "Courier New", monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #A0A0A8;
+            max-height: 210px;
+            overflow-y: auto;
+        }
+
+        .activity-log li {
+            border-bottom: 1px solid #2A2A31;
+            padding: 4px 0;
+        }
+
+        .activity-log li:last-child {
+            border-bottom: none;
+        }
+
+        @media (max-width: 768px) {
+            .top-header {
+                padding: 16px 20px;
+            }
+            .dashboard-container {
+                padding: 16px 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <header class="top-header">
+        <div class="brand-group">
+            <img src="logo.jpg" alt="AgroBotics Logo" class="logo-icon">
+            <div class="logo-text"><span>Agro</span>Botics</div>
+            <span class="divider">/</span>
+            <h1 class="page-title">Manual Control — Dobot Arm</h1>
+        </div>
+
+        <div class="header-actions">
+            <span id="sim" class="pill sim" hidden>Simulation</span>
+            <span id="mode" class="pill manual">Manual</span>
+            <button type="button" class="btn btn-sm btn-primary" onclick="backToAdmin()">Admin Dashboard</button>
+            <button type="button" class="btn btn-sm" id="simToggleBtn" onclick="toggleDemoMode()">Demo Mode: Off</button>
+            <button type="button" class="btn btn-sm" onclick="logout()">Log out</button>
+        </div>
+    </header>
+
+    <main class="dashboard-container">
+
+        <!-- Emergency Stop -->
+        <section class="panel-card full-width">
+            <button type="button" class="btn btn-stop" onclick="post('stop')">EMERGENCY STOP</button>
+            <p class="stop-disclaimer">Immediately halts arm motion and opens the claw. Does not replace a physical hardware E-stop.</p>
+        </section>
+
+        <!-- Dobot Position, Jog & Claw -->
+        <section class="panel-card">
+            <div class="card-header-row">
+                <h2 class="card-title">Dobot Position (mm)</h2>
+                <div class="step-group" role="group" aria-label="Jog step size">
+                    <button type="button" class="step-btn" data-step="1" onclick="setStepSize(1, this)">1 mm</button>
+                    <button type="button" class="step-btn active" data-step="10" onclick="setStepSize(10, this)">10 mm</button>
+                    <button type="button" class="step-btn" data-step="25" onclick="setStepSize(25, this)">25 mm</button>
+                </div>
+            </div>
+
+            <div class="stat-grid-4">
+                <div class="stat-box"><b id="px" class="stat-value">–</b><span class="stat-label">X</span></div>
+                <div class="stat-box"><b id="py" class="stat-value">–</b><span class="stat-label">Y</span></div>
+                <div class="stat-box"><b id="pz" class="stat-value">–</b><span class="stat-label">Z</span></div>
+                <div class="stat-box"><b id="pr" class="stat-value">–</b><span class="stat-label">R</span></div>
+            </div>
+
+            <h3 class="card-sub-title">Jog (<span id="stepLabel">10</span> mm steps)</h3>
+            <div class="jog-grid">
+                <button type="button" class="btn" onclick="jogStep(0, 0, 1)">Up (+Z)</button>
+                <button type="button" class="btn" onclick="jogStep(1, 0, 0)">Forward (+X)</button>
+                <button type="button" class="btn" onclick="jogStep(0, 0, -1)">Down (-Z)</button>
+                <button type="button" class="btn" onclick="jogStep(0, 1, 0)">Left (+Y)</button>
+                <button type="button" class="btn btn-primary" onclick="post('home')">Home</button>
+                <button type="button" class="btn" onclick="jogStep(0, -1, 0)">Right (-Y)</button>
+                <span></span>
+                <button type="button" class="btn" onclick="jogStep(-1, 0, 0)">Back (-X)</button>
+                <span></span>
+            </div>
+
+            <div class="button-row">
+                <button type="button" class="btn" onclick="post('claw', { closed: true })">Close claw</button>
+                <button type="button" class="btn" onclick="post('claw', { closed: false })">Open claw</button>
+            </div>
+
+            <p class="meta-line">Claw Gripper: <span id="clawState">OPEN</span></p>
+        </section>
+
+        <!-- Move to Position -->
+        <section class="panel-card">
+            <h2 class="card-title">Move to Position</h2>
+            <div class="xyz-grid">
+                <div>
+                    <label for="tx" class="input-label">X (mm)</label>
+                    <input id="tx" type="number" class="input-field" value="200">
+                </div>
+                <div>
+                    <label for="ty" class="input-label">Y (mm)</label>
+                    <input id="ty" type="number" class="input-field" value="0">
+                </div>
+                <div>
+                    <label for="tz" class="input-label">Z (mm)</label>
+                    <input id="tz" type="number" class="input-field" value="50">
+                </div>
+            </div>
+
+            <div class="button-row">
+                <button type="button" class="btn btn-primary" onclick="post('move', { x: +tx.value, y: +ty.value, z: +tz.value })">Move</button>
+            </div>
+            <p id="err" class="error-text" role="alert"></p>
+        </section>
+
+        <!-- Activity Log -->
+        <section class="panel-card full-width">
+            <h2 class="card-title">Wireless & Manual Activity Log</h2>
+            <ul id="log" class="activity-log"></ul>
+        </section>
+
+    </main>
+
+    <script>
+        const $ = id => document.getElementById(id);
+        const toLogin = () => { location.href = 'login.html'; };
+        const backToAdmin = () => { location.href = 'admin.html'; };
+
+        let jogStepMm = 10;
+        let demoMode = false;
+        let simState = {
+            mode: 'manual',
+            sim: true,
+            clawClosed: false,
+            pos: { x: 200, y: 0, z: 50, r: 0 },
+            log: ['[Ready] Manual Dobot control page loaded. Auto sorting paused.']
+        };
+
+        function addSimLog(msg) {
+            const time = new Date().toLocaleTimeString();
+            simState.log.unshift(`[${time}] ${msg}`);
+            simState.log = simState.log.slice(0, 30);
+        }
+
+        function setStepSize(mm, btnEl) {
+            jogStepMm = mm;
+            $('stepLabel').textContent = mm;
+            document.querySelectorAll('.step-btn').forEach(b => b.classList.remove('active'));
+            if (btnEl) btnEl.classList.add('active');
+        }
+
+        function jogStep(sx, sy, sz) {
+            post('jog', { dx: sx * jogStepMm, dy: sy * jogStepMm, dz: sz * jogStepMm });
+        }
+
+        function toggleDemoMode() {
+            demoMode = !demoMode;
+            $('simToggleBtn').textContent = `Demo Mode: ${demoMode ? 'On' : 'Off'}`;
+            $('err').textContent = '';
+            addSimLog(demoMode ? 'Demo Mode enabled (local manual control simulation).' : 'Demo Mode disabled (polling /api/status).');
+            refresh();
+        }
+
+        function handleSimCommand(path, body) {
+            if (path === 'stop') {
+                simState.clawClosed = false;
+                addSimLog('STOP command sent -> Arm motion halted, claw OPEN.');
+            } else if (path === 'jog') {
+                simState.pos.x += body.dx || 0;
+                simState.pos.y += body.dy || 0;
+                simState.pos.z += body.dz || 0;
+                addSimLog(`Manual jog X:${body.dx}, Y:${body.dy}, Z:${body.dz} mm.`);
+            } else if (path === 'home') {
+                simState.pos = { x: 200, y: 0, z: 50, r: 0 };
+                addSimLog('Dobot moved to Home position (200, 0, 50, 0).');
+            } else if (path === 'claw') {
+                simState.clawClosed = Boolean(body.closed);
+                addSimLog(`Manual claw ${simState.clawClosed ? 'CLOSED' : 'OPEN'}.`);
+            } else if (path === 'move') {
+                simState.pos.x = Number(body.x);
+                simState.pos.y = Number(body.y);
+                simState.pos.z = Number(body.z);
+                addSimLog(`Manual move to (${simState.pos.x}, ${simState.pos.y}, ${simState.pos.z}) mm.`);
+            }
+        }
+
+        async function post(path, body = {}) {
+            $('err').textContent = '';
+            if (demoMode) {
+                handleSimCommand(path, body);
+                refresh();
+                return;
+            }
+            try {
+                const r = await fetch('/api/' + path, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                if (r.status === 401) { toLogin(); return; }
+                if (!r.ok) {
+                    const e = await r.json();
+                    $('err').textContent = e.detail || 'Command failed';
+                }
+            } catch (e) {
+                $('err').textContent = 'Cannot reach the arm computer over the wireless link. Enable Demo Mode to test locally.';
+            }
+            refresh();
+        }
+
+        function renderState(s) {
+            const m = $('mode');
+            m.textContent = 'Manual';
+            m.className = 'pill manual';
+            $('sim').hidden = !s.sim;
+
+            const isClosed = Boolean(s.clawClosed ?? s.claw);
+            $('clawState').textContent = isClosed ? 'CLOSED' : 'OPEN';
+
+            for (const k of 'xyzr') $('p' + k).textContent = s.pos[k];
+            $('log').innerHTML = s.log.map(l => '<li>' + String(l).replace(/</g, '&lt;') + '</li>').join('');
+        }
+
+        async function refresh() {
+            if (demoMode) {
+                renderState(simState);
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/status');
+                if (res.status === 401) { toLogin(); return; }
+                const s = await res.json();
+                renderState(s);
+            } catch (e) {
+                const m = $('mode');
+                m.textContent = 'Link lost';
+                m.className = 'pill off';
+            }
+        }
+
+        async function logout() {
+            try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
+            sessionStorage.removeItem('agrobotics_auth');
+            toLogin();
+        }
+
+        setInterval(refresh, 1000);
+        refresh();
+    </script>
+
+</body>
+</html>
+
