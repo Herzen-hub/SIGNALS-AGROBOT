@@ -25,7 +25,6 @@ SIGNALS-AGROBOT/
 ├── .gitignore
 ├── AGENTS.md
 ├── README.md
-├── requirements.txt                      # FastAPI, Uvicorn, OpenCV, NumPy, WebSockets, Pytest
 ├── config/
 │   └── sorter_config.json                # Home pose, Magician Lite workspace bounds, bins, thresholds, ROI
 ├── backend/
@@ -55,9 +54,10 @@ SIGNALS-AGROBOT/
 ## Setup (Windows PowerShell)
 
 1. **Create a Python virtual environment and install dependencies:**
+   Required packages: `fastapi`, `uvicorn[standard]`, `numpy`, `opencv-python-headless`, `python-dotenv`, `websockets`, `pytest`, `httpx`.
    ```powershell
    python -m venv .venv
-   .venv\Scripts\python.exe -m pip install --only-binary :all: -r requirements.txt
+   .venv\Scripts\python.exe -m pip install --only-binary :all: fastapi "uvicorn[standard]" numpy opencv-python-headless python-dotenv websockets pytest httpx
    ```
 
 2. **Create a local `.env` file from `.env.example` (never commit `.env`):**
