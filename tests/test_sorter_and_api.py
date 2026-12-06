@@ -569,3 +569,39 @@ def test_mock_hold_to_jog_moves_linearly_and_watchdog_stops(tmp_path: Path) -> N
         after = client.get("/api/status").json()
         assert after["jogAxis"] == "idle"
         assert any("auto-stopped" in line for line in after["log"])
+
+
+def test_speed_control_and_single_roundtrip_bridge_pose(tmp_path: Path) -> None:
+    driver = VersePyBridgeDriver(home_pose=_HOME, bounds=_BOUNDS, command_timeout_s=3.0)
+    app = _make_app(tmp_path, driver=driver, bridge_token="bridge-secret")
+    headers = {"X-Bridge-Token": "bridge-secret"}
+
+    with _auth_headers_client(app) as client:
+        assert client.post("/api/bridge/heartbeat", headers=headers, json={}).status_code == 200
+
+        # Invalid speed values rejected with 400.
+        assert client.post("/api/speed", json={"ratio": 5}).status_code == 400
+        assert client.post("/api/speed", json={"ratio": 150}).status_code == 400
+
+        # Valid speed update dispatches command to DobotLab and updates status.
+        ok = client.post("/api/speed", json={"ratio": 80})
+        assert ok.status_code == 200
+        assert ok.json() == {"ok": True, "ratio": 80}
+        assert client.get("/api/status").json()["speedRatio"] == 80
+
+        # Single-roundtrip GET /api/bridge/next updates live pose AND fetches the speed command.
+        nxt = client.get(
+            "/api/bridge/next?timeout=0.1&x=255.0&y=-15.0&z=130.0&r=12.5",
+            headers=headers,
+        )
+        assert nxt.status_code == 200
+        cmd = nxt.json()["command"]
+        assert cmd is not None
+        assert cmd["cmd"] == "speed"
+        assert cmd["ratio"] == 80
+        assert client.get("/api/status").json()["pos"] == {
+            "x": 255.0,
+            "y": -15.0,
+            "z": 130.0,
+            "r": 12.5,
+        }

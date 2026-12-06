@@ -67,6 +67,10 @@ class JogHoldRequest(BaseModel):
     isJoint: bool = False
 
 
+class SpeedRequest(BaseModel):
+    ratio: int
+
+
 class MoveRequest(BaseModel):
     x: float
     y: float
@@ -440,6 +444,14 @@ def create_app(
         except Exception as exc:
             return _handle_control_error(exc)
 
+    @app.post("/api/speed")
+    def api_speed(body: SpeedRequest, _user: str = Depends(require_user)) -> Response:
+        try:
+            ratio = controller.set_speed(body.ratio)
+            return JSONResponse(status_code=200, content={"ok": True, "ratio": ratio})
+        except Exception as exc:
+            return _handle_control_error(exc)
+
     @app.post("/api/move")
     def api_move(body: MoveRequest, _user: str = Depends(require_user)) -> Response:
         try:
@@ -488,10 +500,19 @@ def create_app(
     @app.get("/api/bridge/next")
     async def api_bridge_next(
         timeout: float = Query(default=0.5, ge=0.0, le=15.0),
+        x: float | None = Query(default=None),
+        y: float | None = Query(default=None),
+        z: float | None = Query(default=None),
+        r: float | None = Query(default=None),
         _auth: None = Depends(require_bridge_access),
     ) -> dict[str, object]:
         if isinstance(resolved_driver, VersePyBridgeDriver):
-            cmd = await asyncio.to_thread(resolved_driver.poll_next_command, timeout)
+            pose = None
+            if x is not None and y is not None and z is not None:
+                pose = {"x": x, "y": y, "z": z}
+                if r is not None:
+                    pose["r"] = r
+            cmd = await asyncio.to_thread(resolved_driver.poll_next_command, timeout, pose)
             return {"command": cmd}
         return {"command": None}
 

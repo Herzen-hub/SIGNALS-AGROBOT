@@ -91,12 +91,15 @@ class ArmState:
     driver_name: str
     busy: bool = False
     active_command: str | None = None
+    speed_ratio: int = 100
 
 
 class ArmDriver(Protocol):
     """Unified interface for simulated and live Dobot drivers."""
 
     def set_home_pose(self, pose: ArmPose) -> None: ...
+
+    def set_speed(self, speed_ratio: int) -> None: ...
 
     def home(self, abort_event: threading.Event) -> None: ...
 

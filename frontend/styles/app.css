@@ -691,6 +691,30 @@
     border-top: 1px solid var(--border-subtle);
   }
 
+  .speed-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: var(--space-3);
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .speed-slider {
+    flex: 1;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .speed-readout {
+    min-width: 42px;
+    text-align: right;
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
   .kbd-hint {
     font-size: 12px;
     color: var(--text-muted);

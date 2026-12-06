@@ -80,6 +80,7 @@ class VersePyBridgeDriver:
         self._pose = home_pose
         self._claw_closed = False
         self._conveyor_running = False
+        self._speed_ratio = 100
         self._state_callbacks: list[Callable[[], None]] = []
 
     def add_state_callback(self, callback: Callable[[], None]) -> None:
@@ -101,6 +102,23 @@ class VersePyBridgeDriver:
         self._bounds.validate(pose)
         with self._cond:
             self._home_pose = pose
+        self._notify_callbacks()
+
+    def set_speed(self, speed_ratio: int) -> None:
+        """Configure Dobot JOG/PTP velocity and acceleration ratio (10..100%)."""
+        ratio = int(speed_ratio)
+        if not (10 <= ratio <= 100):
+            raise ValueError("Speed ratio must be an integer between 10 and 100.")
+        with self._cond:
+            self._speed_ratio = ratio
+            if self._is_connected_locked():
+                cmd_id = uuid.uuid4().hex[:12]
+                item = _PendingCommand(
+                    cmd_id=cmd_id,
+                    payload={"id": cmd_id, "cmd": "speed", "ratio": ratio},
+                )
+                self._queue.append(item)
+                self._cond.notify_all()
         self._notify_callbacks()
 
     def _is_connected_locked(self) -> bool:
@@ -301,7 +319,11 @@ class VersePyBridgeDriver:
                 or (f"jog:{self._active_jog_axis}" if self._active_jog_axis != "idle" else None),
             }
 
-    def poll_next_command(self, timeout_s: float = 0.5) -> dict[str, object] | None:
+    def poll_next_command(
+        self,
+        timeout_s: float = 0.5,
+        pose: dict[str, float] | None = None,
+    ) -> dict[str, object] | None:
         """Called by DobotLab bridge script to long-poll the next queued command."""
         deadline = time.monotonic() + max(0.0, float(timeout_s))
         notify = False
@@ -313,6 +335,20 @@ class VersePyBridgeDriver:
             if not was_connected:
                 notify = True
 
+            if pose is not None and self._apply_telemetry_locked(pose, None, None):
+                notify = True
+                if (
+                    self._active_jog_axis != "idle"
+                    and not self._active_jog_is_joint
+                    and self._at_bound_for_axis_locked(self._active_jog_axis) is not None
+                ):
+                    self._enqueue_jog_idle_locked()
+
+        if notify:
+            self._notify_callbacks()
+            notify = False
+
+        with self._cond:
             while not self._queue and not self._closed:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -324,7 +360,7 @@ class VersePyBridgeDriver:
                 item = self._queue.popleft()
                 self._last_heartbeat = time.monotonic()
                 cmd_name = str(item.payload.get("cmd", ""))
-                if cmd_name not in {"stop", "jog_hold"}:
+                if cmd_name not in {"stop", "jog_hold", "speed"}:
                     self._active_cmd_id = item.cmd_id
                     self._active_cmd_name = cmd_name
                     self._active_cmd_started = self._last_heartbeat
@@ -391,6 +427,7 @@ class VersePyBridgeDriver:
                 busy=self._active_cmd_id is not None or self._active_jog_axis != "idle",
                 active_command=self._active_cmd_name
                 or (f"jog:{self._active_jog_axis}" if self._active_jog_axis != "idle" else None),
+                speed_ratio=self._speed_ratio,
             )
 
         if notify:
@@ -590,6 +627,7 @@ class VersePyBridgeDriver:
                 busy=self._active_cmd_id is not None or self._active_jog_axis != "idle",
                 active_command=self._active_cmd_name
                 or (f"jog:{self._active_jog_axis}" if self._active_jog_axis != "idle" else None),
+                speed_ratio=self._speed_ratio,
             )
 
     def close(self) -> None:

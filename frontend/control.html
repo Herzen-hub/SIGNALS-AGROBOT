@@ -101,6 +101,12 @@
           <button type="button" class="btn btn-sm" id="openClawBtn" data-motion-control aria-pressed="true">Open claw</button>
         </div>
 
+        <div class="speed-row">
+          <label for="speedSlider">Arm Speed</label>
+          <input id="speedSlider" type="range" class="speed-slider" min="20" max="100" step="10" value="100">
+          <output id="speedValue" for="speedSlider" class="speed-readout">100%</output>
+        </div>
+
         <div class="pendant-footer">
           <p class="meta-line">Claw Gripper: <strong id="clawState">OPEN</strong></p>
           <button type="button" class="btn btn-sm" id="kbdToggleBtn" aria-pressed="false">Keyboard Jog: Off</button>

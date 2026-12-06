@@ -31,9 +31,17 @@ let activeHoldAxis = null;
 let activeHoldBtn = null;
 let activeKeyCode = null;
 let holdKeepaliveTimer = null;
-let demoHoldTimer = null;
+let demoHoldRaf = null;
+let demoLastFrameTs = 0;
 
 let lastPos = { x: 240, y: 0, z: 145, r: 0 };
+let displayPos = { x: 240, y: 0, z: 145, r: 0 };
+let mapRafId = null;
+let lastPosesSig = '';
+const prefersReducedMotion =
+  typeof window !== 'undefined' &&
+  window.matchMedia &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let savedPoses = {
   home: { x: 240, y: 0, z: 145, r: 0 },
   bins: {
@@ -51,6 +59,7 @@ const simState = {
   busy: false,
   activeCommand: null,
   jogAxis: 'idle',
+  speedRatio: 100,
   clawClosed: false,
   pos: { x: 240, y: 0, z: 145, r: 0 },
   poses: {
@@ -137,7 +146,7 @@ function positionCircleGroup(groupId, pose) {
   }
 }
 
-function updateWorkspaceMap(pos, poses) {
+function drawArmPositionOnMap(pos) {
   const sx = mapX(pos.x);
   const sy = mapY(pos.y);
 
@@ -162,8 +171,40 @@ function updateWorkspaceMap(pos, poses) {
     zBar.setAttribute('height', zHeight.toFixed(1));
   }
   $('mapZText').textContent = `${Math.round(pos.z)}`;
-  $('mapCoordBadge').textContent = `X ${pos.x} · Y ${pos.y} · Z ${pos.z}`;
+  $('mapCoordBadge').textContent = `X ${pos.x.toFixed(1)} · Y ${pos.y.toFixed(1)} · Z ${pos.z.toFixed(1)}`;
+}
 
+function scheduleMapAnimation() {
+  if (prefersReducedMotion) {
+    displayPos = { ...lastPos };
+    drawArmPositionOnMap(displayPos);
+    return;
+  }
+  if (mapRafId !== null) return;
+  const step = () => {
+    const alpha = 0.35;
+    let moving = false;
+    for (const axis of ['x', 'y', 'z', 'r']) {
+      const diff = lastPos[axis] - displayPos[axis];
+      if (Math.abs(diff) > 0.08) {
+        displayPos[axis] += diff * alpha;
+        moving = true;
+      } else {
+        displayPos[axis] = lastPos[axis];
+      }
+    }
+    drawArmPositionOnMap(displayPos);
+    if (moving) {
+      mapRafId = window.requestAnimationFrame(step);
+    } else {
+      mapRafId = null;
+    }
+  };
+  mapRafId = window.requestAnimationFrame(step);
+}
+
+function updateWorkspaceMap(poses) {
+  scheduleMapAnimation();
   if (poses) {
     positionCircleGroup('mapPoseHome', poses.home);
     if (poses.bins) {
@@ -181,6 +222,9 @@ function formatPoseShort(p) {
 
 function renderSavedPoses(poses) {
   if (!poses) return;
+  const sig = JSON.stringify(poses);
+  if (sig === lastPosesSig) return;
+  lastPosesSig = sig;
   savedPoses = poses;
   $('pose-home').textContent = formatPoseShort(poses.home);
   if (poses.bins) {
@@ -188,6 +232,7 @@ function renderSavedPoses(poses) {
     $('pose-medium').textContent = formatPoseShort(poses.bins.medium);
     $('pose-large').textContent = formatPoseShort(poses.bins.large);
   }
+  updateWorkspaceMap(poses);
 }
 
 function renderState(s) {
@@ -220,25 +265,31 @@ function renderState(s) {
     }
   }
 
+  if (s.speedRatio !== undefined && document.activeElement !== $('speedSlider')) {
+    $('speedSlider').value = String(s.speedRatio);
+    $('speedValue').textContent = `${s.speedRatio}%`;
+  }
+
   if (s.poses) {
     renderSavedPoses(s.poses);
   }
 
-  updateWorkspaceMap(lastPos, savedPoses);
+  scheduleMapAnimation();
   renderActivityLog($('log'), s.log);
 }
 
-function applyDemoHoldTick(axis) {
-  const stepLin = 3.5;
-  const stepRot = 2.5;
-  if (axis === 'x+') simState.pos.x = clamp(+(simState.pos.x + stepLin).toFixed(1), ...BOUNDS.x);
-  else if (axis === 'x-') simState.pos.x = clamp(+(simState.pos.x - stepLin).toFixed(1), ...BOUNDS.x);
-  else if (axis === 'y+') simState.pos.y = clamp(+(simState.pos.y + stepLin).toFixed(1), ...BOUNDS.y);
-  else if (axis === 'y-') simState.pos.y = clamp(+(simState.pos.y - stepLin).toFixed(1), ...BOUNDS.y);
-  else if (axis === 'z+') simState.pos.z = clamp(+(simState.pos.z + stepLin).toFixed(1), ...BOUNDS.z);
-  else if (axis === 'z-') simState.pos.z = clamp(+(simState.pos.z - stepLin).toFixed(1), ...BOUNDS.z);
-  else if (axis === 'r+') simState.pos.r = clamp(+(simState.pos.r + stepRot).toFixed(1), ...BOUNDS.r);
-  else if (axis === 'r-') simState.pos.r = clamp(+(simState.pos.r - stepRot).toFixed(1), ...BOUNDS.r);
+function applyDemoHoldFrame(axis, dtSec) {
+  const scale = (simState.speedRatio || 100) / 100;
+  const stepLin = 120 * scale * dtSec;
+  const stepRot = 90 * scale * dtSec;
+  if (axis === 'x+') simState.pos.x = clamp(+(simState.pos.x + stepLin).toFixed(2), ...BOUNDS.x);
+  else if (axis === 'x-') simState.pos.x = clamp(+(simState.pos.x - stepLin).toFixed(2), ...BOUNDS.x);
+  else if (axis === 'y+') simState.pos.y = clamp(+(simState.pos.y + stepLin).toFixed(2), ...BOUNDS.y);
+  else if (axis === 'y-') simState.pos.y = clamp(+(simState.pos.y - stepLin).toFixed(2), ...BOUNDS.y);
+  else if (axis === 'z+') simState.pos.z = clamp(+(simState.pos.z + stepLin).toFixed(2), ...BOUNDS.z);
+  else if (axis === 'z-') simState.pos.z = clamp(+(simState.pos.z - stepLin).toFixed(2), ...BOUNDS.z);
+  else if (axis === 'r+') simState.pos.r = clamp(+(simState.pos.r + stepRot).toFixed(2), ...BOUNDS.r);
+  else if (axis === 'r-') simState.pos.r = clamp(+(simState.pos.r - stepRot).toFixed(2), ...BOUNDS.r);
   renderState(simState);
 }
 
@@ -275,6 +326,9 @@ function handleSimCommand(path, body) {
     if (body.target === 'home') simState.poses.home = pose;
     else if (simState.poses.bins[body.target]) simState.poses.bins[body.target] = pose;
     addSimLog(`Taught ${String(body.target).toUpperCase()} pose -> (${formatPoseShort(pose)}) [demo].`);
+  } else if (path === 'speed') {
+    simState.speedRatio = clamp(Number(body.ratio) || 100, 10, 100);
+    addSimLog(`Arm speed set to ${simState.speedRatio}% (demo).`);
   }
 }
 
@@ -319,8 +373,15 @@ async function startHoldJog(axis, btnEl = null) {
     simState.mode = 'manual';
     simState.jogAxis = axis;
     addSimLog(`Hold-jog started: ${axis.toUpperCase()} (demo).`);
-    applyDemoHoldTick(axis);
-    demoHoldTimer = window.setInterval(() => applyDemoHoldTick(axis), 60);
+    demoLastFrameTs = performance.now();
+    const loop = (ts) => {
+      if (activeHoldAxis !== axis || !demoMode) return;
+      const dtSec = Math.min(0.1, Math.max(0.008, (ts - demoLastFrameTs) / 1000));
+      demoLastFrameTs = ts;
+      applyDemoHoldFrame(axis, dtSec);
+      demoHoldRaf = window.requestAnimationFrame(loop);
+    };
+    demoHoldRaf = window.requestAnimationFrame(loop);
     return;
   }
 
@@ -348,9 +409,9 @@ async function stopHoldJog(notifyServer = true) {
     window.clearInterval(holdKeepaliveTimer);
     holdKeepaliveTimer = null;
   }
-  if (demoHoldTimer !== null) {
-    window.clearInterval(demoHoldTimer);
-    demoHoldTimer = null;
+  if (demoHoldRaf !== null) {
+    window.cancelAnimationFrame(demoHoldRaf);
+    demoHoldRaf = null;
   }
   const wasActive = activeHoldAxis !== null;
   if (activeHoldBtn) {
@@ -452,6 +513,15 @@ $('stopBtn').addEventListener('click', async () => {
 });
 $('closeClawBtn').addEventListener('click', () => sendCommand('claw', { closed: true }));
 $('openClawBtn').addEventListener('click', () => sendCommand('claw', { closed: false }));
+
+const speedSlider = $('speedSlider');
+const speedValue = $('speedValue');
+speedSlider.addEventListener('input', () => {
+  speedValue.textContent = `${speedSlider.value}%`;
+});
+speedSlider.addEventListener('change', () => {
+  sendCommand('speed', { ratio: Number(speedSlider.value) }, false);
+});
 $('logoutBtn').addEventListener('click', async () => {
   await stopHoldJog();
   apiLogout();

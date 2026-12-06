@@ -373,6 +373,13 @@ class SorterController:
         self._run_manual("claw", lambda: self._driver.set_claw(bool(closed)))
         self._add_log(f"Manual claw {'CLOSED' if closed else 'OPEN'}.")
 
+    def set_speed(self, speed_ratio: int) -> int:
+        """Update arm JOG and PTP speed ratio (10..100%)."""
+        ratio = int(speed_ratio)
+        self._driver.set_speed(ratio)
+        self._add_log(f"Arm speed set to {ratio}%.")
+        return ratio
+
     def teach_pose(self, target: str, pose: ArmPose | None = None) -> ArmPose:
         """Persist the current (or provided) arm pose as home or a sorting bin target."""
         normalized = target.strip().lower()
@@ -460,6 +467,7 @@ class SorterController:
                 "busy": busy,
                 "activeCommand": active_cmd,
                 "jogAxis": self._active_jog_axis,
+                "speedRatio": arm_state.speed_ratio,
                 "poses": {
                     "home": self._config.home_pose.to_dict(),
                     "bins": {

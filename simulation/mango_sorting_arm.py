@@ -1,19 +1,24 @@
 # version: Python3
 from DobotEDU import *
 import asyncio
+import http.client
 import json
 import threading
 import time
-import urllib.request
+import urllib.parse
 
 SERVER_URL = "http://127.0.0.1:8000"
 BRIDGE_TOKEN = ""  # Optional: match DOBOT_BRIDGE_TOKEN in .env
 COMMAND_POLL_TIMEOUT_S = 5.0
-JOG_POLL_TIMEOUT_S = 0.12
+JOG_POLL_TIMEOUT_S = 0.04
 HEARTBEAT_WAIT_S = 1.5
 JOG_LINK_FAILSAFE_S = 1.5
+DEFAULT_SPEED_RATIO = 100
 
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_PARSED = urllib.parse.urlparse(SERVER_URL)
+_HOST = _PARSED.hostname or "127.0.0.1"
+_PORT = _PARSED.port or (443 if _PARSED.scheme == "https" else 80)
+
 _MAIN_LOOP = asyncio.get_event_loop()
 _RPC_CLIENT = getattr(dobot_edu, "_rpc_client", None)
 _state_lock = threading.Lock()
@@ -27,11 +32,80 @@ _active_jog_code = 0
 _last_server_ok = time.monotonic()
 
 
-def _headers():
-    hdrs = {"Content-Type": "application/json"}
-    if BRIDGE_TOKEN:
-        hdrs["X-Bridge-Token"] = BRIDGE_TOKEN
-    return hdrs
+class _KeepAliveClient(object):
+    """Persistent HTTP/1.1 keep-alive client avoiding per-request Windows TCP handshakes."""
+
+    def __init__(self, host, port):
+        self._host = host
+        self._port = port
+        self._conn = None
+
+    def _close(self):
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
+    def request_json(self, method, path, body=None, timeout=5.0):
+        headers = {"Connection": "keep-alive"}
+        if BRIDGE_TOKEN:
+            headers["X-Bridge-Token"] = BRIDGE_TOKEN
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+
+        last_err = None
+        for _ in range(2):
+            try:
+                if self._conn is None:
+                    self._conn = http.client.HTTPConnection(
+                        self._host, self._port, timeout=timeout
+                    )
+                else:
+                    if self._conn.sock is not None:
+                        self._conn.sock.settimeout(timeout)
+                    self._conn.timeout = timeout
+                self._conn.request(method, path, body=payload, headers=headers)
+                resp = self._conn.getresponse()
+                raw = resp.read()
+                if resp.status >= 400:
+                    raise RuntimeError(f"HTTP {resp.status}: {raw.decode('utf-8', 'ignore')}")
+                return json.loads(raw.decode("utf-8")) if raw else {}
+            except Exception as exc:
+                last_err = exc
+                self._close()
+        raise last_err
+
+
+_MAIN_HTTP = _KeepAliveClient(_HOST, _PORT)
+_HB_HTTP = _KeepAliveClient(_HOST, _PORT)
+
+
+def _apply_speed_ratio_main_thread(ratio):
+    r = float(max(10, min(100, int(ratio))))
+    for call in (
+        lambda: m_lite.set_jogcommon_params(velocity_ratio=r, acceleration_ratio=r, is_queued=False),
+        lambda: m_lite.set_ptpcommon_params(velocity_ratio=r, acceleration_ratio=r, is_queued=False),
+        lambda: m_lite.set_jogcoordinate_params(
+            velocity=[200.0, 200.0, 200.0, 200.0],
+            acceleration=[200.0, 200.0, 200.0, 200.0],
+            is_queued=False,
+        ),
+        lambda: m_lite.set_ptpcoordinate_params(
+            xyz_velocity=200.0,
+            r_velocity=200.0,
+            xyz_acceleration=200.0,
+            r_acceleration=200.0,
+            is_queued=False,
+        ),
+    ):
+        try:
+            call()
+        except Exception:
+            pass
 
 
 def _read_pose_main_thread():
@@ -59,14 +133,17 @@ def _get_cached_state():
         )
 
 
-def _get_next(timeout_s=COMMAND_POLL_TIMEOUT_S):
-    req = urllib.request.Request(
-        f"{SERVER_URL}/api/bridge/next?timeout={timeout_s}",
-        headers=_headers(),
-        method="GET",
+def _get_next(timeout_s=COMMAND_POLL_TIMEOUT_S, pose=None):
+    qs = f"timeout={timeout_s}"
+    if pose is not None:
+        qs += (
+            f"&x={pose['x']:.2f}&y={pose['y']:.2f}"
+            f"&z={pose['z']:.2f}&r={pose['r']:.2f}"
+        )
+    data = _MAIN_HTTP.request_json(
+        "GET", f"/api/bridge/next?{qs}", timeout=timeout_s + 3.0
     )
-    with _OPENER.open(req, timeout=timeout_s + 3.0) as resp:
-        return json.loads(resp.read().decode("utf-8")).get("command")
+    return data.get("command")
 
 
 def _post_state(ack_cmd_id=None, ack_estop_seq=None, error=None):
@@ -85,14 +162,7 @@ def _post_state(ack_cmd_id=None, ack_estop_seq=None, error=None):
         "ackEstopSeq": ack_estop_seq,
         "error": error,
     }
-    req = urllib.request.Request(
-        f"{SERVER_URL}/api/bridge/state",
-        data=json.dumps(payload).encode("utf-8"),
-        headers=_headers(),
-        method="POST",
-    )
-    with _OPENER.open(req, timeout=3.0) as resp:
-        resp.read()
+    _MAIN_HTTP.request_json("POST", "/api/bridge/state", body=payload, timeout=3.0)
 
 
 def _post_heartbeat(wait_s=HEARTBEAT_WAIT_S, ack_estop_seq=None):
@@ -103,14 +173,12 @@ def _post_heartbeat(wait_s=HEARTBEAT_WAIT_S, ack_estop_seq=None):
         "conveyorRunning": conveyor_running,
         "ackEstopSeq": ack_estop_seq,
     }
-    req = urllib.request.Request(
-        f"{SERVER_URL}/api/bridge/heartbeat?wait={wait_s}",
-        data=json.dumps(payload).encode("utf-8"),
-        headers=_headers(),
-        method="POST",
+    return _HB_HTTP.request_json(
+        "POST",
+        f"/api/bridge/heartbeat?wait={wait_s}",
+        body=payload,
+        timeout=wait_s + 3.0,
     )
-    with _OPENER.open(req, timeout=wait_s + 3.0) as resp:
-        return json.loads(resp.read().decode("utf-8"))
 
 
 async def _async_estop(port_name):
@@ -140,7 +208,7 @@ def _stop_jog_main_thread():
 
 
 def _trigger_estop_main_thread(estop_seq):
-    global _claw_closed, _conveyor_running, _last_estop_seq, _active_jog_code
+    global _claw_closed, _conveyor_running, _last_estop_seq
     with _state_lock:
         _last_estop_seq = max(_last_estop_seq, int(estop_seq))
         _conveyor_running = False
@@ -204,6 +272,10 @@ def _execute_command(cmd):
         m_lite.set_jogcmd(is_joint=is_joint, cmd=code, is_queued=False)
         return
 
+    if kind == "speed":
+        _apply_speed_ratio_main_thread(int(cmd.get("ratio", DEFAULT_SPEED_RATIO)))
+        return
+
     if _active_jog_code != 0:
         _stop_jog_main_thread()
 
@@ -237,6 +309,7 @@ def _execute_command(cmd):
 
 
 print("[AgroBotics] DobotLab bridge starting ->", SERVER_URL)
+_apply_speed_ratio_main_thread(DEFAULT_SPEED_RATIO)
 while True:
     try:
         _post_state()
@@ -248,11 +321,19 @@ while True:
 _hb_thread = threading.Thread(target=_heartbeat_loop, daemon=True)
 _hb_thread.start()
 
-print("[AgroBotics] Bridge connected (concurrent heartbeat + Hold-to-Jog + E-stop active).")
+print("[AgroBotics] Bridge connected (keep-alive + 100% sim speed + 25Hz Hold-to-Jog active).")
 while True:
     try:
-        poll_t = JOG_POLL_TIMEOUT_S if _active_jog_code != 0 else COMMAND_POLL_TIMEOUT_S
-        cmd = _get_next(timeout_s=poll_t)
+        live_pose = None
+        if _active_jog_code != 0:
+            try:
+                live_pose = _read_pose_main_thread()
+            except Exception:
+                live_pose = None
+            cmd = _get_next(timeout_s=JOG_POLL_TIMEOUT_S, pose=live_pose)
+        else:
+            cmd = _get_next(timeout_s=COMMAND_POLL_TIMEOUT_S)
+
         _last_server_ok = time.monotonic()
         if cmd is not None:
             cmd_id = cmd.get("id")
@@ -266,16 +347,14 @@ while True:
             except Exception as exc:
                 err = str(exc)
                 print("[AgroBotics] Command error:", err)
-            _post_state(ack_cmd_id=cmd_id, ack_estop_seq=ack_estop, error=err)
-        else:
-            if _active_jog_code != 0:
-                # Stream live pose back to the UI (~8 Hz) while continuous jog is held.
-                _post_state()
-            else:
-                try:
-                    _read_pose_main_thread()
-                except Exception:
-                    pass
+            # Fire-and-forget jog_hold/speed skips extra state roundtrip during active motion.
+            if cmd.get("cmd") not in ("jog_hold", "speed") or err is not None:
+                _post_state(ack_cmd_id=cmd_id, ack_estop_seq=ack_estop, error=err)
+        elif _active_jog_code == 0:
+            try:
+                _read_pose_main_thread()
+            except Exception:
+                pass
     except KeyboardInterrupt:
         _stop_event.set()
         _stop_jog_main_thread()

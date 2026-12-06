@@ -71,6 +71,9 @@ export async function apiLogout() {
 export function renderActivityLog(listEl, entries) {
   if (!listEl) return;
   const items = Array.isArray(entries) ? entries : [];
+  const sig = items.length ? `${items.length}|${items[0]}|${items[items.length - 1]}` : '0';
+  if (listEl._lastLogSig === sig) return;
+  listEl._lastLogSig = sig;
   listEl.replaceChildren();
   for (const line of items) {
     const li = document.createElement('li');

@@ -6,7 +6,7 @@ Single service layer for controlling simulated or connected Dobot Magician Lite 
 
 - `ArmPose`, `ArmState`, `WorkspaceBounds`: Pose, telemetry snapshot (`busy`, `active_command`), and Magician Lite XYZ/R safety limits.
 - `WorkspaceError`, `BridgeDisconnectedError`, `MotionAbortedError`, `ArmBusyError`: Domain exceptions for invalid coordinates, disconnected DobotLab bridge, E-stop preemption, and overlapping manual commands.
-- `ArmDriver`: Protocol implemented by `MockSimDriver`, `VersePyBridgeDriver`, and `DobotLinkRpcDriver`.
+- `ArmDriver`: Protocol implemented by `MockSimDriver`, `VersePyBridgeDriver`, and `DobotLinkRpcDriver` (`home`, `move`, `jog`, `jog_hold`, `set_speed`, `set_home_pose`, `set_claw`, `set_conveyor`, `stop`, `get_state`).
 - `VersePyBridgeDriver`: Supports command long-polling (`poll_next_command`), telemetry acks (`report_state`), and out-of-band heartbeat + E-stop delivery (`record_heartbeat`).
 - `create_driver(driver_name, home_pose, bounds, ws_url=...)`: Driver factory (`"mock"`, `"versepy"`, `"dobotlink"`).
 

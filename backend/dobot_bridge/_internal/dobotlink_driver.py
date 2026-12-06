@@ -41,6 +41,7 @@ class DobotLinkRpcDriver:
         self._pose = home_pose
         self._claw_closed = False
         self._conveyor_running = False
+        self._speed_ratio = 100
         self._connected = False
 
     def _call_rpc(self, method: str, params: dict[str, object]) -> object:
@@ -88,6 +89,25 @@ class DobotLinkRpcDriver:
         self._bounds.validate(pose)
         with self._lock:
             self._home_pose = pose
+
+    def set_speed(self, speed_ratio: int) -> None:
+        ratio = int(speed_ratio)
+        if not (10 <= ratio <= 100):
+            raise ValueError("Speed ratio must be an integer between 10 and 100.")
+        with self._lock:
+            self._speed_ratio = ratio
+        try:
+            port = self._resolve_port()
+            self._call_rpc(
+                "dobotlink.MagicianLite.SetJOGCommonParams",
+                {"portName": port, "velocityRatio": float(ratio), "accelerationRatio": float(ratio), "isQueued": False},
+            )
+            self._call_rpc(
+                "dobotlink.MagicianLite.SetPTPCommonParams",
+                {"portName": port, "velocityRatio": float(ratio), "accelerationRatio": float(ratio), "isQueued": False},
+            )
+        except Exception:
+            pass
 
     def home(self, abort_event: threading.Event) -> None:
         if abort_event.is_set():
@@ -214,6 +234,7 @@ class DobotLinkRpcDriver:
                 sim=self._sim,
                 bridge_connected=self._connected,
                 driver_name="dobotlink",
+                speed_ratio=self._speed_ratio,
             )
 
     def close(self) -> None:

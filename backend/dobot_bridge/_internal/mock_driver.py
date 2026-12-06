@@ -27,6 +27,7 @@ class MockSimDriver:
         self._pose = home_pose
         self._claw_closed = False
         self._conveyor_running = False
+        self._speed_ratio = 100
         self._active_command: str | None = None
         self._jog_axis: str = "idle"
         self._jog_stop_event = threading.Event()
@@ -36,6 +37,13 @@ class MockSimDriver:
         self._bounds.validate(pose)
         with self._lock:
             self._home_pose = pose
+
+    def set_speed(self, speed_ratio: int) -> None:
+        ratio = int(speed_ratio)
+        if not (10 <= ratio <= 100):
+            raise ValueError("Speed ratio must be an integer between 10 and 100.")
+        with self._lock:
+            self._speed_ratio = ratio
 
     def _interpolate_to(
         self, target: ArmPose, abort_event: threading.Event, command_name: str
@@ -127,11 +135,12 @@ class MockSimDriver:
                 self._active_command = None
 
     def _jog_hold_loop(self, axis: str) -> None:
-        dt = 0.04
-        linear_step = 60.0 * dt
-        rot_step = 45.0 * dt
+        dt = 0.025
         while not self._jog_stop_event.is_set():
             with self._lock:
+                scale = self._speed_ratio / 100.0
+                linear_step = 120.0 * scale * dt
+                rot_step = 90.0 * scale * dt
                 cur = self._pose
                 b = self._bounds
                 nx, ny, nz, nr = cur.x, cur.y, cur.z, cur.r
@@ -220,6 +229,7 @@ class MockSimDriver:
                 driver_name="mock",
                 busy=self._active_command is not None,
                 active_command=self._active_command,
+                speed_ratio=self._speed_ratio,
             )
 
     def close(self) -> None:
