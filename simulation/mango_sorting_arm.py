@@ -28,7 +28,10 @@ _claw_closed = False
 _conveyor_running = False
 _last_estop_seq = 0
 _last_pose = None
+_last_joints = None
 _active_jog_code = 0
+_active_jog_is_joint = False
+_needs_alarm_clear = False
 _last_server_ok = time.monotonic()
 
 
@@ -84,42 +87,91 @@ _MAIN_HTTP = _KeepAliveClient(_HOST, _PORT)
 _HB_HTTP = _KeepAliveClient(_HOST, _PORT)
 
 
+def _rpc_send_main_thread(method, params=None, timeout_s=3.0):
+    """Send a bounded DobotLink JSON-RPC call on the main event loop."""
+    if _RPC_CLIENT is None:
+        raise RuntimeError("DobotEDU RPC client unavailable.")
+    full_params = {}
+    port_name = getattr(m_lite, "_port_name", None)
+    if port_name:
+        full_params["portName"] = port_name
+    if params:
+        full_params.update(params)
+    return _MAIN_LOOP.run_until_complete(
+        asyncio.wait_for(_RPC_CLIENT.send(method, full_params), timeout=timeout_s)
+    )
+
+
+def _clear_alarms_main_thread():
+    try:
+        _rpc_send_main_thread("dobotlink.MagicianLite.ClearAllAlarmsState", timeout_s=1.5)
+    except Exception:
+        pass
+
+
 def _apply_speed_ratio_main_thread(ratio):
     r = float(max(10, min(100, int(ratio))))
-    for call in (
-        lambda: m_lite.set_jogcommon_params(velocity_ratio=r, acceleration_ratio=r, is_queued=False),
-        lambda: m_lite.set_ptpcommon_params(velocity_ratio=r, acceleration_ratio=r, is_queued=False),
-        lambda: m_lite.set_jogcoordinate_params(
-            velocity=[200.0, 200.0, 200.0, 200.0],
-            acceleration=[200.0, 200.0, 200.0, 200.0],
-            is_queued=False,
+    calls = (
+        ("dobotlink.MagicianLite.SetArmSpeedRatio", {"type": 1, "value": int(r), "isQueued": False}),
+        ("dobotlink.MagicianLite.SetJOGCommonParams", {"velocityRatio": r, "accelerationRatio": r, "isQueued": False}),
+        ("dobotlink.MagicianLite.SetPTPCommonParams", {"velocityRatio": r, "accelerationRatio": r, "isQueued": False}),
+        (
+            "dobotlink.MagicianLite.SetJOGCoordinateParams",
+            {
+                "velocity": [200.0, 200.0, 200.0, 200.0],
+                "acceleration": [200.0, 200.0, 200.0, 200.0],
+                "isQueued": False,
+            },
         ),
-        lambda: m_lite.set_ptpcoordinate_params(
-            xyz_velocity=200.0,
-            r_velocity=200.0,
-            xyz_acceleration=200.0,
-            r_acceleration=200.0,
-            is_queued=False,
+        (
+            "dobotlink.MagicianLite.SetJOGJointParams",
+            {
+                "velocity": [200.0, 200.0, 200.0, 200.0],
+                "acceleration": [200.0, 200.0, 200.0, 200.0],
+                "isQueued": False,
+            },
         ),
-    ):
+        (
+            "dobotlink.MagicianLite.SetPTPCoordinateParams",
+            {
+                "xyzVelocity": 200.0,
+                "rVelocity": 200.0,
+                "xyzAcceleration": 200.0,
+                "rAcceleration": 200.0,
+                "isQueued": False,
+            },
+        ),
+    )
+    for method, params in calls:
         try:
-            call()
+            _rpc_send_main_thread(method, params, timeout_s=1.5)
         except Exception:
             pass
 
 
 def _read_pose_main_thread():
-    """Read live pose on the main thread (DobotEDU RPCClient binds to the main event loop)."""
-    global _last_pose
-    raw = m_lite.get_pose()
+    """Read live pose + joint angles on the main thread with a bounded RPC timeout."""
+    global _last_pose, _last_joints
+    if _RPC_CLIENT is not None:
+        raw = _rpc_send_main_thread("dobotlink.MagicianLite.GetPose", timeout_s=2.0)
+    else:
+        raw = m_lite.get_pose()
+    if not isinstance(raw, dict):
+        raise RuntimeError(f"Unexpected GetPose response: {raw!r}")
     pose = {
         "x": float(raw.get("x", 240.0)),
         "y": float(raw.get("y", 0.0)),
         "z": float(raw.get("z", 145.0)),
         "r": float(raw.get("r", 0.0)),
     }
+    ja = raw.get("jointAngle")
+    joints = None
+    if isinstance(ja, (list, tuple)) and len(ja) >= 4:
+        joints = [float(ja[0]), float(ja[1]), float(ja[2]), float(ja[3])]
     with _state_lock:
         _last_pose = pose
+        if joints is not None:
+            _last_joints = joints
     return pose
 
 
@@ -127,18 +179,24 @@ def _get_cached_state():
     with _state_lock:
         return (
             dict(_last_pose) if _last_pose is not None else None,
+            list(_last_joints) if _last_joints is not None else None,
             _claw_closed,
             _conveyor_running,
             _last_estop_seq,
         )
 
 
-def _get_next(timeout_s=COMMAND_POLL_TIMEOUT_S, pose=None):
+def _get_next(timeout_s=COMMAND_POLL_TIMEOUT_S, pose=None, joints=None):
     qs = f"timeout={timeout_s}"
     if pose is not None:
         qs += (
             f"&x={pose['x']:.2f}&y={pose['y']:.2f}"
             f"&z={pose['z']:.2f}&r={pose['r']:.2f}"
+        )
+    if joints is not None and len(joints) >= 4:
+        qs += (
+            f"&j1={joints[0]:.2f}&j2={joints[1]:.2f}"
+            f"&j3={joints[2]:.2f}&j4={joints[3]:.2f}"
         )
     data = _MAIN_HTTP.request_json(
         "GET", f"/api/bridge/next?{qs}", timeout=timeout_s + 3.0
@@ -153,9 +211,10 @@ def _post_state(ack_cmd_id=None, ack_estop_seq=None, error=None):
     except Exception as exc:
         if error is None:
             error = f"get_pose failed: {exc}"
-    _, claw_closed, conveyor_running, _ = _get_cached_state()
+    _, joints, claw_closed, conveyor_running, _ = _get_cached_state()
     payload = {
         "pose": pose,
+        "joints": joints,
         "clawClosed": claw_closed,
         "conveyorRunning": conveyor_running,
         "ackCmdId": ack_cmd_id,
@@ -166,9 +225,10 @@ def _post_state(ack_cmd_id=None, ack_estop_seq=None, error=None):
 
 
 def _post_heartbeat(wait_s=HEARTBEAT_WAIT_S, ack_estop_seq=None):
-    pose, claw_closed, conveyor_running, _ = _get_cached_state()
+    pose, joints, claw_closed, conveyor_running, _ = _get_cached_state()
     payload = {
         "pose": pose,
+        "joints": joints,
         "clawClosed": claw_closed,
         "conveyorRunning": conveyor_running,
         "ackEstopSeq": ack_estop_seq,
@@ -186,80 +246,109 @@ async def _async_estop(port_name):
     params_base = {"portName": port_name} if port_name else {}
     for method, extra in (
         ("dobotlink.MagicianLite.SetJOGCmd", {"isJoint": False, "cmd": 0, "isQueued": False}),
+        ("dobotlink.MagicianLite.SetJOGCmd", {"isJoint": True, "cmd": 0, "isQueued": False}),
         ("dobotlink.MagicianLite.QueuedCmdStop", {"forceStop": True, "isQueued": False}),
         ("dobotlink.MagicianLite.QueuedCmdClear", {"isQueued": False}),
+        ("dobotlink.MagicianLite.ClearAllAlarmsState", {}),
         ("dobotlink.MagicianLite.SetEndEffectorGripper", {"enable": True, "on": False, "isQueued": False}),
     ):
         try:
             params = dict(params_base)
             params.update(extra)
-            await _RPC_CLIENT.send(method, params)
+            await asyncio.wait_for(_RPC_CLIENT.send(method, params), timeout=1.5)
         except Exception:
             pass
 
 
 def _stop_jog_main_thread():
-    global _active_jog_code
+    global _active_jog_code, _active_jog_is_joint
+    was_joint = _active_jog_is_joint
     _active_jog_code = 0
+    _active_jog_is_joint = False
     try:
-        m_lite.set_jogcmd(is_joint=False, cmd=0, is_queued=False)
+        _rpc_send_main_thread(
+            "dobotlink.MagicianLite.SetJOGCmd",
+            {"isJoint": was_joint, "cmd": 0, "isQueued": False},
+            timeout_s=1.5,
+        )
     except Exception:
         pass
+    if was_joint:
+        try:
+            _rpc_send_main_thread(
+                "dobotlink.MagicianLite.SetJOGCmd",
+                {"isJoint": False, "cmd": 0, "isQueued": False},
+                timeout_s=1.5,
+            )
+        except Exception:
+            pass
 
 
 def _trigger_estop_main_thread(estop_seq):
-    global _claw_closed, _conveyor_running, _last_estop_seq
+    global _claw_closed, _conveyor_running, _last_estop_seq, _needs_alarm_clear
     with _state_lock:
+        was_conveyor = _conveyor_running
         _last_estop_seq = max(_last_estop_seq, int(estop_seq))
         _conveyor_running = False
         _claw_closed = False
+        _needs_alarm_clear = True
     _stop_jog_main_thread()
-    try:
-        m_lite.queuedcmd_stop(force_stop=True)
-        m_lite.queuedcmd_clear()
-    except Exception:
-        pass
-    try:
-        magicbox.set_converyor(index=magicbox.STP1, enable=False, speed=0.0)
-    except Exception:
-        pass
-    try:
-        m_lite.set_endeffector_gripper(enable=True, on=False)
-    except Exception:
-        pass
+    for method, params in (
+        ("dobotlink.MagicianLite.QueuedCmdStop", {"forceStop": True, "isQueued": False}),
+        ("dobotlink.MagicianLite.QueuedCmdClear", {"isQueued": False}),
+        ("dobotlink.MagicianLite.ClearAllAlarmsState", {}),
+        ("dobotlink.MagicianLite.SetEndEffectorGripper", {"enable": True, "on": False, "isQueued": False}),
+    ):
+        try:
+            _rpc_send_main_thread(method, params, timeout_s=1.5)
+        except Exception:
+            pass
+    if was_conveyor:
+        try:
+            _rpc_send_main_thread(
+                "dobotlink.MagicBox.SetEMotor",
+                {"index": 0, "isEnabled": False, "speed": 0.0, "isQueued": False},
+                timeout_s=1.0,
+            )
+        except Exception:
+            pass
 
 
 def _heartbeat_loop():
     """Pure-HTTP heartbeat and mid-move E-stop watcher (never calls sync DobotEDU APIs off main thread)."""
-    global _claw_closed, _conveyor_running, _last_estop_seq
+    global _claw_closed, _conveyor_running, _last_estop_seq, _needs_alarm_clear
     while not _stop_event.is_set():
         try:
             data = _post_heartbeat(wait_s=HEARTBEAT_WAIT_S)
             if data.get("estopPending"):
                 seq = int(data.get("estopSeq", 0))
-                _, _, _, handled_seq = _get_cached_state()
+                _, _, _, _, handled_seq = _get_cached_state()
                 if seq > handled_seq and _RPC_CLIENT is not None and _MAIN_LOOP.is_running():
                     print("[AgroBotics] Out-of-band E-STOP received mid-move -> halting arm.")
                     with _state_lock:
                         _last_estop_seq = max(_last_estop_seq, seq)
                         _conveyor_running = False
                         _claw_closed = False
+                        _needs_alarm_clear = True
                     port_name = getattr(m_lite, "_port_name", None)
                     fut = asyncio.run_coroutine_threadsafe(_async_estop(port_name), _MAIN_LOOP)
                     try:
-                        fut.result(timeout=2.0)
+                        fut.result(timeout=2.5)
                     except Exception:
                         pass
                     _post_heartbeat(wait_s=0.0, ack_estop_seq=seq)
+                elif seq <= handled_seq:
+                    _post_heartbeat(wait_s=0.0, ack_estop_seq=handled_seq)
+                    time.sleep(0.35)
         except Exception:
             time.sleep(1.0)
 
 
 def _execute_command(cmd):
-    global _claw_closed, _conveyor_running, _active_jog_code
+    global _claw_closed, _conveyor_running, _active_jog_code, _active_jog_is_joint, _needs_alarm_clear
     kind = cmd.get("cmd")
     if kind == "stop":
-        _, _, _, handled_seq = _get_cached_state()
+        _, _, _, _, handled_seq = _get_cached_state()
         seq = int(cmd.get("estopSeq", handled_seq + 1))
         if seq > handled_seq:
             _trigger_estop_main_thread(seq)
@@ -268,8 +357,21 @@ def _execute_command(cmd):
     if kind == "jog_hold":
         code = int(cmd.get("code", 0))
         is_joint = bool(cmd.get("is_joint", False))
+        if code == 0:
+            _stop_jog_main_thread()
+            time.sleep(0.10)
+            _post_state()
+            return
+        if _needs_alarm_clear:
+            _clear_alarms_main_thread()
+            _needs_alarm_clear = False
         _active_jog_code = code
-        m_lite.set_jogcmd(is_joint=is_joint, cmd=code, is_queued=False)
+        _active_jog_is_joint = is_joint
+        _rpc_send_main_thread(
+            "dobotlink.MagicianLite.SetJOGCmd",
+            {"isJoint": is_joint, "cmd": code, "isQueued": False},
+            timeout_s=2.0,
+        )
         return
 
     if kind == "speed":
@@ -279,30 +381,71 @@ def _execute_command(cmd):
     if _active_jog_code != 0:
         _stop_jog_main_thread()
 
+    if _needs_alarm_clear:
+        _clear_alarms_main_thread()
+        _needs_alarm_clear = False
+
     if kind == "home":
-        m_lite.set_homecmd()
+        _clear_alarms_main_thread()
+        try:
+            _rpc_send_main_thread(
+                "dobotlink.MagicianLite.SetHOMECmd",
+                {"isQueued": True, "isWaitForFinish": True, "timeout": 20000},
+                timeout_s=20.0,
+            )
+        except Exception:
+            _rpc_send_main_thread(
+                "dobotlink.MagicianLite.SetPTPCmd",
+                {
+                    "ptpMode": 1,
+                    "x": float(cmd.get("x", 240.0)),
+                    "y": float(cmd.get("y", 0.0)),
+                    "z": float(cmd.get("z", 145.0)),
+                    "r": float(cmd.get("r", 0.0)),
+                    "isQueued": True,
+                    "isWaitForFinish": True,
+                    "timeout": 15000,
+                },
+                timeout_s=15.0,
+            )
     elif kind == "move":
-        m_lite.set_ptpcmd(
-            ptp_mode=int(cmd.get("ptp_mode", 2)),
-            x=float(cmd["x"]),
-            y=float(cmd["y"]),
-            z=float(cmd["z"]),
-            r=float(cmd.get("r", 0.0)),
+        _rpc_send_main_thread(
+            "dobotlink.MagicianLite.SetPTPCmd",
+            {
+                "ptpMode": int(cmd.get("ptp_mode", 1)),
+                "x": float(cmd["x"]),
+                "y": float(cmd["y"]),
+                "z": float(cmd["z"]),
+                "r": float(cmd.get("r", 0.0)),
+                "isQueued": True,
+                "isWaitForFinish": True,
+                "timeout": 15000,
+            },
+            timeout_s=15.0,
         )
     elif kind == "claw":
         closed = bool(cmd.get("closed", False))
         with _state_lock:
             _claw_closed = closed
-        m_lite.set_endeffector_gripper(enable=True, on=closed)
+        _rpc_send_main_thread(
+            "dobotlink.MagicianLite.SetEndEffectorGripper",
+            {"enable": True, "on": closed, "isQueued": False},
+            timeout_s=2.0,
+        )
     elif kind == "conveyor":
         running = bool(cmd.get("running", False))
         with _state_lock:
             _conveyor_running = running
         try:
-            magicbox.set_converyor(
-                index=magicbox.STP1,
-                enable=running,
-                speed=float(cmd.get("speed", 50.0)),
+            _rpc_send_main_thread(
+                "dobotlink.MagicBox.SetEMotor",
+                {
+                    "index": 0,
+                    "isEnabled": running,
+                    "speed": float(cmd.get("speed", 50.0)),
+                    "isQueued": False,
+                },
+                timeout_s=1.5,
             )
         except Exception as exc:
             print("[Bridge] Conveyor call skipped:", exc)
@@ -325,14 +468,19 @@ print("[AgroBotics] Bridge connected (keep-alive + 100% sim speed + 25Hz Hold-to
 while True:
     try:
         live_pose = None
+        live_joints = None
+        try:
+            live_pose = _read_pose_main_thread()
+            with _state_lock:
+                live_joints = list(_last_joints) if _last_joints is not None else None
+        except Exception:
+            live_pose = None
+            live_joints = None
+
         if _active_jog_code != 0:
-            try:
-                live_pose = _read_pose_main_thread()
-            except Exception:
-                live_pose = None
-            cmd = _get_next(timeout_s=JOG_POLL_TIMEOUT_S, pose=live_pose)
+            cmd = _get_next(timeout_s=JOG_POLL_TIMEOUT_S, pose=live_pose, joints=live_joints)
         else:
-            cmd = _get_next(timeout_s=COMMAND_POLL_TIMEOUT_S)
+            cmd = _get_next(timeout_s=COMMAND_POLL_TIMEOUT_S, pose=live_pose, joints=live_joints)
 
         _last_server_ok = time.monotonic()
         if cmd is not None:
@@ -341,20 +489,16 @@ while True:
             ack_estop = None
             try:
                 if cmd.get("cmd") == "stop":
-                    _, _, _, handled_seq = _get_cached_state()
+                    _, _, _, _, handled_seq = _get_cached_state()
                     ack_estop = int(cmd.get("estopSeq", handled_seq))
                 _execute_command(cmd)
             except Exception as exc:
                 err = str(exc)
+                _needs_alarm_clear = True
                 print("[AgroBotics] Command error:", err)
-            # Fire-and-forget jog_hold/speed skips extra state roundtrip during active motion.
+            # jog_hold(0) posts settled pose synchronously; keep rapid starts/speed fire-and-forget.
             if cmd.get("cmd") not in ("jog_hold", "speed") or err is not None:
                 _post_state(ack_cmd_id=cmd_id, ack_estop_seq=ack_estop, error=err)
-        elif _active_jog_code == 0:
-            try:
-                _read_pose_main_thread()
-            except Exception:
-                pass
     except KeyboardInterrupt:
         _stop_event.set()
         _stop_jog_main_thread()

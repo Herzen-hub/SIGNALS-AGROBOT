@@ -73,7 +73,13 @@
           </div>
         </dl>
 
-        <h3 class="card-sub-title">Planar XY &amp; Vertical Z (<span id="stepLabel">Hold to glide</span>)</h3>
+        <div class="jog-sub-header">
+          <h3 class="card-sub-title">Planar XY &amp; Vertical Z (<span id="stepLabel">Hold to glide</span>)</h3>
+          <div class="step-group" role="group" aria-label="Jog coordinate frame">
+            <button type="button" class="step-btn" data-jog-frame="cartesian" aria-pressed="true">Cartesian</button>
+            <button type="button" class="step-btn" data-jog-frame="joint" aria-pressed="false">Joint</button>
+          </div>
+        </div>
         <div class="jog-split">
           <div class="xy-cross" role="group" aria-label="XY planar jog">
             <span></span>
@@ -91,6 +97,12 @@
             <button type="button" class="btn btn-z btn-holdable" data-axis="z+" data-jog="0,0,1" data-motion-control>Up (+Z)</button>
             <button type="button" class="btn btn-z btn-holdable" data-axis="z-" data-jog="0,0,-1" data-motion-control>Down (-Z)</button>
           </div>
+        </div>
+
+        <h3 class="card-sub-title">Base Rotation (Joint J1)</h3>
+        <div class="base-rot-row" role="group" aria-label="Base joint rotation">
+          <button type="button" class="btn btn-sm btn-holdable" id="j1PosBtn" data-axis="j1+" data-motion-control>Base Left (J1+)</button>
+          <button type="button" class="btn btn-sm btn-holdable" id="j1NegBtn" data-axis="j1-" data-motion-control>Base Right (J1-)</button>
         </div>
 
         <h3 class="card-sub-title">Wrist Rotation &amp; Claw Gripper</h3>
@@ -112,7 +124,7 @@
           <button type="button" class="btn btn-sm" id="kbdToggleBtn" aria-pressed="false">Keyboard Jog: Off</button>
         </div>
         <p class="kbd-hint" id="kbdHint">
-          Cartesian linear (MOVL): +X forward from robot base, +Y robot left, +Z up.
+          Cartesian (MOVL) or Joint (J1–J4) hold-to-jog; Base Left/Right sweeps J1 ±135° around the base.
           Press and hold in <strong>Hold</strong> mode (or arm Keyboard Jog for <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows, <kbd>Q</kbd>/<kbd>E</kbd>, <kbd>Space</kbd> E-stop).
         </p>
       </section>
@@ -126,20 +138,20 @@
         <form id="moveForm" novalidate>
           <div class="xyzr-grid">
             <div>
-              <label for="tx" class="input-label">X (100–320)</label>
-              <input id="tx" name="x" type="number" class="input-field" value="240" min="100" max="320" step="0.5" required>
+              <label for="tx" class="input-label">X (-310–320)</label>
+              <input id="tx" name="x" type="number" class="input-field" value="240" min="-310" max="320" step="0.5" required>
             </div>
             <div>
-              <label for="ty" class="input-label">Y (-220–220)</label>
-              <input id="ty" name="y" type="number" class="input-field" value="0" min="-220" max="220" step="0.5" required>
+              <label for="ty" class="input-label">Y (-310–310)</label>
+              <input id="ty" name="y" type="number" class="input-field" value="0" min="-310" max="310" step="0.5" required>
             </div>
             <div>
               <label for="tz" class="input-label">Z (-60–150)</label>
               <input id="tz" name="z" type="number" class="input-field" value="145" min="-60" max="150" step="0.5" required>
             </div>
             <div>
-              <label for="tr" class="input-label">R (opt.)</label>
-              <input id="tr" name="r" type="number" class="input-field" placeholder="Keep" min="-90" max="90" step="1">
+              <label for="tr" class="input-label">R (-135–135)</label>
+              <input id="tr" name="r" type="number" class="input-field" placeholder="Keep" min="-135" max="135" step="1">
             </div>
           </div>
           <p id="moveFormErr" class="field-error" aria-live="polite"></p>
@@ -155,7 +167,7 @@
       <section class="panel-card" aria-labelledby="mapHeading">
         <div class="card-header-row">
           <h2 id="mapHeading" class="card-title">2D Workspace Map (Reach Arc + Z)</h2>
-          <span class="meta-line" id="mapCoordBadge">Reach 240 / 310 mm · Z 145</span>
+          <span class="meta-line" id="mapCoordBadge">J1 0° · Reach 240 / 310 mm · Z 145</span>
         </div>
 
         <div class="workspace-map-wrap">
@@ -167,58 +179,61 @@
             aria-label="Top-down Dobot curved reach workspace showing inner/outer joint limits, pickup zone, sorting bins, and live arm coordinates"
           >
             <defs>
-              <!-- Uniform scale 0.45 px/mm from robot base (24, 110): X 100..320 -> 69..168, Y 220..-220 -> 11..209 -->
+              <!-- Uniform scale 0.28 px/mm from base-centered (106, 110): X -310..320 -> 19.2..195.6, Y 310..-310 -> 23.2..196.8 -->
               <clipPath id="safeBoxClip">
-                <rect id="mapClipRect" x="69" y="11" width="99" height="198" />
+                <rect id="mapClipRect" x="19.2" y="23.2" width="176.4" height="173.6" />
               </clipPath>
               <mask id="annulusMask">
                 <rect width="280" height="220" fill="#FFFFFF" />
-                <circle id="mapInnerMask" cx="24" cy="110" r="65.25" fill="#000000" />
+                <circle id="mapInnerMask" cx="106" cy="110" r="40.6" fill="#000000" />
               </mask>
             </defs>
 
-            <!-- Curved reachable workspace ring (R 145..310 mm clipped to X>=100, |Y|<=220) -->
-            <circle id="mapSafeZone" cx="24" cy="110" r="139.5" fill="#181822" clip-path="url(#safeBoxClip)" mask="url(#annulusMask)" />
-            <circle id="mapOuterArc" cx="24" cy="110" r="139.5" fill="none" stroke="#52525B" stroke-width="1.3" stroke-dasharray="5 3" clip-path="url(#safeBoxClip)" />
-            <circle id="mapInnerArc" cx="24" cy="110" r="65.25" fill="none" stroke="rgba(245, 139, 36, 0.7)" stroke-width="1.3" stroke-dasharray="4 3" clip-path="url(#safeBoxClip)" />
+            <!-- Curved reachable workspace ring (R 145..310 mm centered on BASE) -->
+            <circle id="mapSafeZone" cx="106" cy="110" r="86.8" fill="#181822" clip-path="url(#safeBoxClip)" mask="url(#annulusMask)" />
+            <circle id="mapOuterArc" cx="106" cy="110" r="86.8" fill="none" stroke="#52525B" stroke-width="1.3" stroke-dasharray="5 3" clip-path="url(#safeBoxClip)" />
+            <circle id="mapInnerArc" cx="106" cy="110" r="40.6" fill="none" stroke="rgba(245, 139, 36, 0.7)" stroke-width="1.3" stroke-dasharray="4 3" clip-path="url(#safeBoxClip)" />
 
-            <!-- Center X axis guide -->
-            <line x1="24" y1="110" x2="174" y2="110" stroke="#252530" stroke-width="1" />
+            <!-- Center X/Y axis guides -->
+            <line x1="16" y1="110" x2="198" y2="110" stroke="#252530" stroke-width="1" />
+            <line x1="106" y1="20" x2="106" y2="200" stroke="#252530" stroke-width="1" />
 
-            <!-- Conveyor Pickup ROI: X 200..260 -> 114..141, Y 40..-40 -> 92..128 -->
-            <rect x="114" y="92" width="27" height="36" rx="3" fill="rgba(245, 139, 36, 0.14)" stroke="#F58B24" stroke-dasharray="3 2" />
-            <text x="127.5" y="87" fill="#F58B24" font-size="8" text-anchor="middle" font-family="monospace">ROI</text>
+            <!-- Conveyor Pickup ROI: X 200..260 -> 162..178.8, Y 40..-40 -> 98.8..121.2 -->
+            <rect x="162" y="98.8" width="16.8" height="22.4" rx="2.5" fill="rgba(245, 139, 36, 0.14)" stroke="#F58B24" stroke-dasharray="3 2" />
+            <text x="170.4" y="94" fill="#F58B24" font-size="8" text-anchor="middle" font-family="monospace">ROI</text>
 
             <!-- Robot Base -->
-            <circle cx="24" cy="110" r="8" fill="#2A2A31" stroke="#52525B" stroke-width="1.5" />
-            <text x="24" y="129" fill="#8C8C98" font-size="8" text-anchor="middle" font-family="monospace">BASE</text>
+            <circle cx="106" cy="110" r="8" fill="#2A2A31" stroke="#52525B" stroke-width="1.5" />
+            <text x="106" y="129" fill="#8C8C98" font-size="8" text-anchor="middle" font-family="monospace">BASE</text>
 
             <!-- Saved Pose Markers (updated dynamically from status.poses) -->
             <g id="mapPoseHome">
-              <rect x="128" y="106" width="8" height="8" rx="1.5" fill="#2A2A31" stroke="#FFFFFF" stroke-width="1.2" />
-              <text x="132" y="102" fill="#B4B4BE" font-size="8" text-anchor="middle" font-family="monospace">H</text>
+              <rect x="169.2" y="106" width="8" height="8" rx="1.5" fill="#2A2A31" stroke="#FFFFFF" stroke-width="1.2" />
+              <text x="173.2" y="102" fill="#B4B4BE" font-size="8" text-anchor="middle" font-family="monospace">H</text>
             </g>
             <g id="mapPoseSmall">
-              <circle cx="105" cy="168.5" r="6.5" fill="rgba(245, 139, 36, 0.25)" stroke="#F58B24" stroke-width="1.2" />
-              <text x="105" y="171.5" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">S</text>
+              <circle cx="156.4" cy="146.4" r="6" fill="rgba(245, 139, 36, 0.25)" stroke="#F58B24" stroke-width="1.2" />
+              <text x="156.4" y="149.4" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">S</text>
             </g>
             <g id="mapPoseMedium">
-              <circle cx="125.3" cy="168.5" r="6.5" fill="rgba(76, 195, 102, 0.25)" stroke="#4CC366" stroke-width="1.2" />
-              <text x="125.3" y="171.5" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">M</text>
+              <circle cx="169" cy="146.4" r="6" fill="rgba(76, 195, 102, 0.25)" stroke="#4CC366" stroke-width="1.2" />
+              <text x="169" y="149.4" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">M</text>
             </g>
             <g id="mapPoseLarge">
-              <circle cx="145.5" cy="168.5" r="6.5" fill="rgba(96, 165, 250, 0.25)" stroke="#60A5FA" stroke-width="1.2" />
-              <text x="145.5" y="171.5" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">L</text>
+              <circle cx="181.6" cy="146.4" r="6" fill="rgba(96, 165, 250, 0.25)" stroke="#60A5FA" stroke-width="1.2" />
+              <text x="181.6" y="149.4" fill="#FFFFFF" font-size="7.5" text-anchor="middle" font-family="monospace">L</text>
             </g>
 
             <!-- Live Arm Link & Crosshair -->
-            <line id="mapArmLink" x1="24" y1="110" x2="132" y2="110" stroke="#93C5FD" stroke-width="1.8" stroke-dasharray="3 3" />
-            <circle id="mapArmDot" cx="132" cy="110" r="5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="1.5" />
+            <line id="mapArmLink" x1="106" y1="110" x2="173.2" y2="110" stroke="#93C5FD" stroke-width="1.8" stroke-dasharray="3 3" />
+            <circle id="mapArmDot" cx="173.2" cy="110" r="5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="1.5" />
 
             <!-- Axis labels -->
-            <text x="118" y="216" fill="#8C8C98" font-size="8" text-anchor="middle" font-family="monospace">Safe Reach: R 145–310 mm</text>
-            <text x="64" y="20" fill="#8C8C98" font-size="8" text-anchor="end" font-family="monospace">+Y</text>
-            <text x="64" y="204" fill="#8C8C98" font-size="8" text-anchor="end" font-family="monospace">-Y</text>
+            <text x="106" y="216" fill="#8C8C98" font-size="8" text-anchor="middle" font-family="monospace">Safe Reach: R 145–310 mm</text>
+            <text x="106" y="15" fill="#8C8C98" font-size="8" text-anchor="middle" font-family="monospace">+Y</text>
+            <text x="106" y="206" fill="#8C8C98" font-size="8" text-anchor="middle" font-family="monospace">-Y</text>
+            <text x="204" y="113" fill="#8C8C98" font-size="8" text-anchor="start" font-family="monospace">+X</text>
+            <text x="10" y="113" fill="#8C8C98" font-size="8" text-anchor="start" font-family="monospace">-X</text>
 
             <!-- Vertical Z Gauge: Z -60..150 mapped onto y=192..24 (height 168) -->
             <rect x="226" y="24" width="16" height="168" rx="4" fill="#2A2A31" stroke="#3A3A41" />

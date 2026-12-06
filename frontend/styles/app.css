@@ -673,6 +673,25 @@
     flex: 1;
   }
 
+  .jog-sub-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: var(--space-5) 0 var(--space-3) 0;
+  }
+
+  .jog-sub-header .card-sub-title {
+    margin: 0;
+  }
+
+  .base-rot-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
   .wrist-claw-row {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

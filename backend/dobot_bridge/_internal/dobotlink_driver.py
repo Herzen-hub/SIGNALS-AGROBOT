@@ -144,7 +144,7 @@ class DobotLinkRpcDriver:
             "dobotlink.MagicianLite.SetPTPCmd",
             {
                 "portName": port,
-                "ptpMode": 2,
+                "ptpMode": 1,
                 "x": target.x,
                 "y": target.y,
                 "z": target.z,
@@ -163,20 +163,45 @@ class DobotLinkRpcDriver:
         dz: float,
         abort_event: threading.Event,
     ) -> None:
+        if abort_event.is_set():
+            raise MotionAbortedError("Motion aborted by emergency stop.")
         with self._lock:
             cur = self._pose
-        self.move(cur.x + float(dx), cur.y + float(dy), cur.z + float(dz), cur.r, abort_event)
+        target = ArmPose(
+            x=cur.x + float(dx),
+            y=cur.y + float(dy),
+            z=cur.z + float(dz),
+            r=cur.r,
+        )
+        self._bounds.validate(target)
+        port = self._resolve_port()
+        self._call_rpc(
+            "dobotlink.MagicianLite.SetPTPCmd",
+            {
+                "portName": port,
+                "ptpMode": 2,
+                "x": target.x,
+                "y": target.y,
+                "z": target.z,
+                "r": target.r,
+                "isQueued": True,
+                "isWaitForFinish": True,
+            },
+        )
+        with self._lock:
+            self._pose = target
 
     def jog_hold(self, axis: str, is_joint: bool = False) -> None:
         normalized = axis.strip().lower()
         if normalized not in JOG_AXIS_CODES:
             raise ValueError(f"Unsupported jog axis '{axis}'.")
+        joint_flag = bool(is_joint) or normalized.startswith("j")
         port = self._resolve_port()
         self._call_rpc(
             "dobotlink.MagicianLite.SetJOGCmd",
             {
                 "portName": port,
-                "isJoint": bool(is_joint),
+                "isJoint": joint_flag,
                 "cmd": JOG_AXIS_CODES[normalized],
                 "isQueued": False,
             },

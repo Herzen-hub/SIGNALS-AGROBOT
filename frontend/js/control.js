@@ -10,21 +10,23 @@ import {
 const $ = (id) => document.getElementById(id);
 
 const BOUNDS = {
-  x: [100, 320],
-  y: [-220, 220],
+  x: [-310, 320],
+  y: [-310, 310],
   z: [-60, 150],
-  r: [-90, 90],
+  r: [-135, 135],
   radius: [145, 310],
 };
 
-const MAP_BASE_X = 24;
+const MAP_BASE_X = 106;
 const MAP_BASE_Y = 110;
-const MAP_SCALE = 0.45;
+const MAP_SCALE = 0.28;
 
 const WRIST_STEP_DEG = 15;
+const BASE_STEP_DEG = 15;
 const HOLD_KEEPALIVE_MS = 400;
 
 let jogMode = 'hold'; // 'hold' | 'step'
+let jogFrame = 'cartesian'; // 'cartesian' | 'joint'
 let jogStepMm = 10;
 let demoMode = false;
 let keyboardArmed = false;
@@ -36,10 +38,13 @@ let activeHoldAxis = null;
 let activeHoldBtn = null;
 let activeKeyCode = null;
 let holdKeepaliveTimer = null;
+let holdGeneration = 0;
+let jogHoldChain = Promise.resolve();
 let demoHoldRaf = null;
 let demoLastFrameTs = 0;
 
 let lastPos = { x: 240, y: 0, z: 145, r: 0 };
+let lastJoints = null;
 let displayPos = { x: 240, y: 0, z: 145, r: 0 };
 let mapRafId = null;
 let lastPosesSig = '';
@@ -119,12 +124,12 @@ function updateAxisMeter(axis, value) {
 }
 
 function mapX(x) {
-  return clamp(MAP_BASE_X + x * MAP_SCALE, 10, 195);
+  return clamp(MAP_BASE_X + x * MAP_SCALE, 10, 212);
 }
 
 function mapY(y) {
   // +Y (robot left) maps upward, -Y (robot right) maps downward at uniform scale.
-  return clamp(MAP_BASE_Y - y * MAP_SCALE, 8, 212);
+  return clamp(MAP_BASE_Y - y * MAP_SCALE, 10, 210);
 }
 
 function syncMapBounds(bounds) {
@@ -156,7 +161,14 @@ function syncMapBounds(bounds) {
     clip.setAttribute('width', Math.max(1, x2 - x1).toFixed(2));
     clip.setAttribute('height', Math.max(1, y2 - y1).toFixed(2));
   }
+  $('tx').min = String(BOUNDS.x[0]);
+  $('tx').max = String(BOUNDS.x[1]);
+  $('ty').min = String(BOUNDS.y[0]);
+  $('ty').max = String(BOUNDS.y[1]);
+  $('tz').min = String(BOUNDS.z[0]);
   $('tz').max = String(BOUNDS.z[1]);
+  $('tr').min = String(BOUNDS.r[0]);
+  $('tr').max = String(BOUNDS.r[1]);
 }
 
 function positionCircleGroup(groupId, pose) {
@@ -206,8 +218,14 @@ function drawArmPositionOnMap(pos) {
     zBar.setAttribute('height', zHeight.toFixed(1));
   }
   const reach = Math.hypot(pos.x, pos.y);
+  const j1Deg =
+    lastJoints && Number.isFinite(lastJoints[0])
+      ? lastJoints[0]
+      : pos.x === 0 && pos.y === 0
+        ? 0
+        : (Math.atan2(pos.y, pos.x) * 180) / Math.PI;
   $('mapZText').textContent = `${Math.round(pos.z)}`;
-  $('mapCoordBadge').textContent = `Reach ${Math.round(reach)} / ${Math.round(BOUNDS.radius[1])} mm · Z ${Math.round(pos.z)}`;
+  $('mapCoordBadge').textContent = `J1 ${Math.round(j1Deg)}° · Reach ${Math.round(reach)} / ${Math.round(BOUNDS.radius[1])} mm · Z ${Math.round(pos.z)}`;
 }
 
 function scheduleMapAnimation() {
@@ -288,6 +306,12 @@ function renderState(s) {
   $('closeClawBtn').setAttribute('aria-pressed', isClosed ? 'true' : 'false');
   $('openClawBtn').setAttribute('aria-pressed', isClosed ? 'false' : 'true');
 
+  if (Array.isArray(s.joints) && s.joints.length >= 4) {
+    lastJoints = s.joints.map(Number);
+  } else {
+    lastJoints = null;
+  }
+
   if (s.pos) {
     lastPos = {
       x: Number(s.pos.x),
@@ -326,10 +350,24 @@ function applyDemoHoldFrame(axis, dtSec) {
   else if (axis === 'x-') simState.pos.x = clamp(+(simState.pos.x - stepLin).toFixed(2), ...BOUNDS.x);
   else if (axis === 'y+') simState.pos.y = clamp(+(simState.pos.y + stepLin).toFixed(2), ...BOUNDS.y);
   else if (axis === 'y-') simState.pos.y = clamp(+(simState.pos.y - stepLin).toFixed(2), ...BOUNDS.y);
-  else if (axis === 'z+') simState.pos.z = clamp(+(simState.pos.z + stepLin).toFixed(2), ...BOUNDS.z);
-  else if (axis === 'z-') simState.pos.z = clamp(+(simState.pos.z - stepLin).toFixed(2), ...BOUNDS.z);
-  else if (axis === 'r+') simState.pos.r = clamp(+(simState.pos.r + stepRot).toFixed(2), ...BOUNDS.r);
-  else if (axis === 'r-') simState.pos.r = clamp(+(simState.pos.r - stepRot).toFixed(2), ...BOUNDS.r);
+  else if (axis === 'z+' || axis === 'j3+') simState.pos.z = clamp(+(simState.pos.z + stepLin).toFixed(2), ...BOUNDS.z);
+  else if (axis === 'z-' || axis === 'j3-') simState.pos.z = clamp(+(simState.pos.z - stepLin).toFixed(2), ...BOUNDS.z);
+  else if (axis === 'r+' || axis === 'j4+') simState.pos.r = clamp(+(simState.pos.r + stepRot).toFixed(2), ...BOUNDS.r);
+  else if (axis === 'r-' || axis === 'j4-') simState.pos.r = clamp(+(simState.pos.r - stepRot).toFixed(2), ...BOUNDS.r);
+  else if (axis === 'j1+' || axis === 'j1-') {
+    const radius = Math.hypot(simState.pos.x, simState.pos.y);
+    const curDeg = (Math.atan2(simState.pos.y, simState.pos.x) * 180) / Math.PI;
+    const nextDeg = clamp(curDeg + (axis === 'j1+' ? stepRot : -stepRot), -135, 135);
+    const rad = (nextDeg * Math.PI) / 180;
+    simState.pos.x = clamp(+(radius * Math.cos(rad)).toFixed(2), ...BOUNDS.x);
+    simState.pos.y = clamp(+(radius * Math.sin(rad)).toFixed(2), ...BOUNDS.y);
+  } else if (axis === 'j2+' || axis === 'j2-') {
+    const radius = Math.hypot(simState.pos.x, simState.pos.y);
+    const angle = Math.atan2(simState.pos.y, simState.pos.x);
+    const nextR = clamp(radius + (axis === 'j2+' ? stepLin : -stepLin), ...BOUNDS.radius);
+    simState.pos.x = clamp(+(nextR * Math.cos(angle)).toFixed(2), ...BOUNDS.x);
+    simState.pos.y = clamp(+(nextR * Math.sin(angle)).toFixed(2), ...BOUNDS.y);
+  }
   renderState(simState);
 }
 
@@ -398,12 +436,39 @@ async function sendCommand(path, body = {}, isMotion = true) {
   }
 }
 
-async function startHoldJog(axis, btnEl = null) {
+const JOINT_FRAME_AXIS = {
+  'x+': 'j2+',
+  'x-': 'j2-',
+  'y+': 'j1+',
+  'y-': 'j1-',
+  'z+': 'j3+',
+  'z-': 'j3-',
+  'r+': 'j4+',
+  'r-': 'j4-',
+};
+
+function resolveHoldAxis(rawAxis) {
+  if (rawAxis.startsWith('j')) return rawAxis;
+  if (jogFrame === 'joint' && JOINT_FRAME_AXIS[rawAxis]) {
+    return JOINT_FRAME_AXIS[rawAxis];
+  }
+  return rawAxis;
+}
+
+function enqueueJogHold(fn) {
+  const next = jogHoldChain.then(fn, fn);
+  jogHoldChain = next.catch(() => {});
+  return next;
+}
+
+async function startHoldJog(rawAxis, btnEl = null) {
+  const axis = resolveHoldAxis(rawAxis);
   if (activeHoldAxis === axis) return;
   if (activeHoldAxis !== null) {
     await stopHoldJog();
   }
   setError('');
+  const gen = ++holdGeneration;
   activeHoldAxis = axis;
   activeHoldBtn = btnEl;
   if (btnEl) btnEl.classList.add('holding');
@@ -425,7 +490,14 @@ async function startHoldJog(axis, btnEl = null) {
     return;
   }
 
-  const res = await apiPost('jog-hold', { axis, isJoint: false });
+  const isJoint = axis.startsWith('j');
+  const res = await enqueueJogHold(async () => {
+    if (gen !== holdGeneration) return { ok: true, cancelled: true };
+    return apiPost('jog-hold', { axis, isJoint });
+  });
+  if (res.cancelled || gen !== holdGeneration) {
+    return;
+  }
   if (!res.ok) {
     if (res.status !== 401) {
       setError(res.error || 'Hold-jog failed.');
@@ -435,16 +507,29 @@ async function startHoldJog(axis, btnEl = null) {
   }
 
   // Keep server dead-man watchdog alive while held.
-  if (activeHoldAxis === axis) {
+  if (activeHoldAxis === axis && gen === holdGeneration) {
     holdKeepaliveTimer = window.setInterval(() => {
-      if (activeHoldAxis === axis && !demoMode) {
-        apiPost('jog-hold', { axis, isJoint: false });
+      if (activeHoldAxis === axis && !demoMode && gen === holdGeneration) {
+        enqueueJogHold(async () => {
+          if (gen !== holdGeneration || activeHoldAxis !== axis || demoMode) {
+            return { ok: true, cancelled: true };
+          }
+          const kaRes = await apiPost('jog-hold', { axis, isJoint });
+          if (!kaRes.ok && gen === holdGeneration) {
+            if (kaRes.status !== 401) {
+              setError(kaRes.error || 'Workspace limit reached.');
+            }
+            stopHoldJog(false);
+          }
+          return kaRes;
+        });
       }
     }, HOLD_KEEPALIVE_MS);
   }
 }
 
 async function stopHoldJog(notifyServer = true) {
+  holdGeneration += 1;
   if (holdKeepaliveTimer !== null) {
     window.clearInterval(holdKeepaliveTimer);
     holdKeepaliveTimer = null;
@@ -470,12 +555,12 @@ async function stopHoldJog(notifyServer = true) {
     return;
   }
   if (notifyServer) {
-    await apiPost('jog-hold', { axis: 'idle', isJoint: false });
+    await enqueueJogHold(() => apiPost('jog-hold', { axis: 'idle', isJoint: false }));
   }
 }
 
 // Mode & Step size pills
-document.querySelectorAll('.step-btn').forEach((btn) => {
+document.querySelectorAll('.step-btn[data-step]').forEach((btn) => {
   btn.addEventListener('click', () => {
     stopHoldJog();
     const val = btn.dataset.step;
@@ -487,13 +572,64 @@ document.querySelectorAll('.step-btn').forEach((btn) => {
       jogStepMm = Number(val) || 10;
       $('stepLabel').textContent = `${jogStepMm} mm steps`;
     }
-    document.querySelectorAll('.step-btn').forEach((b) => {
+    document.querySelectorAll('.step-btn[data-step]').forEach((b) => {
       b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
     });
   });
 });
 
-// Holdable directional buttons (XY, Z, and Wrist R)
+const PAD_LABELS = {
+  cartesian: {
+    'x+': 'Forward (+X)',
+    'x-': 'Back (-X)',
+    'y+': 'Left (+Y)',
+    'y-': 'Right (-Y)',
+    'z+': 'Up (+Z)',
+    'z-': 'Down (-Z)',
+  },
+  joint: {
+    'x+': 'Arm Out (J2+)',
+    'x-': 'Arm In (J2-)',
+    'y+': 'Base Left (J1+)',
+    'y-': 'Base Right (J1-)',
+    'z+': 'Forearm Up (J3+)',
+    'z-': 'Forearm Dn (J3-)',
+  },
+};
+
+// Cartesian / Joint jog frame toggle
+document.querySelectorAll('.step-btn[data-jog-frame]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    stopHoldJog();
+    jogFrame = btn.dataset.jogFrame === 'joint' ? 'joint' : 'cartesian';
+    document.querySelectorAll('.step-btn[data-jog-frame]').forEach((b) => {
+      b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+    });
+    const labels = PAD_LABELS[jogFrame];
+    Object.entries(labels).forEach(([axisKey, text]) => {
+      const padBtn = document.querySelector(`.jog-split [data-axis="${axisKey}"]`);
+      if (padBtn) padBtn.textContent = text;
+    });
+  });
+});
+
+function rotateBaseStep(deltaDeg) {
+  const radius = Math.hypot(lastPos.x, lastPos.y);
+  const curDeg =
+    lastPos.x === 0 && lastPos.y === 0
+      ? 0
+      : (Math.atan2(lastPos.y, lastPos.x) * 180) / Math.PI;
+  const nextDeg = clamp(curDeg + deltaDeg, -135, 135);
+  const rad = (nextDeg * Math.PI) / 180;
+  sendCommand('move', {
+    x: +clamp(radius * Math.cos(rad), ...BOUNDS.x).toFixed(2),
+    y: +clamp(radius * Math.sin(rad), ...BOUNDS.y).toFixed(2),
+    z: lastPos.z,
+    r: lastPos.r,
+  });
+}
+
+// Holdable directional buttons (XY, Z, Base J1, and Wrist R)
 document.querySelectorAll('[data-axis]').forEach((btn) => {
   const axis = btn.dataset.axis;
 
@@ -519,12 +655,33 @@ document.querySelectorAll('[data-axis]').forEach((btn) => {
 
   btn.addEventListener('click', () => {
     if (jogMode === 'hold') return;
-    if (axis === 'r-') {
+    const eff = resolveHoldAxis(axis);
+    if (eff === 'j1+' || eff === 'j1-') {
+      rotateBaseStep(eff === 'j1+' ? BASE_STEP_DEG : -BASE_STEP_DEG);
+      return;
+    }
+    if (eff === 'r-' || eff === 'j4-') {
       rotateWrist(-WRIST_STEP_DEG);
       return;
     }
-    if (axis === 'r+') {
+    if (eff === 'r+' || eff === 'j4+') {
       rotateWrist(WRIST_STEP_DEG);
+      return;
+    }
+    if (eff === 'j2+' || eff === 'j2-') {
+      const radius = Math.hypot(lastPos.x, lastPos.y);
+      const angle = Math.atan2(lastPos.y, lastPos.x);
+      const nextR = clamp(radius + (eff === 'j2+' ? jogStepMm : -jogStepMm), ...BOUNDS.radius);
+      sendCommand('move', {
+        x: +clamp(nextR * Math.cos(angle), ...BOUNDS.x).toFixed(2),
+        y: +clamp(nextR * Math.sin(angle), ...BOUNDS.y).toFixed(2),
+        z: lastPos.z,
+        r: lastPos.r,
+      });
+      return;
+    }
+    if (eff === 'j3+' || eff === 'j3-') {
+      sendCommand('jog', { dx: 0, dy: 0, dz: eff === 'j3+' ? jogStepMm : -jogStepMm });
       return;
     }
     if (btn.dataset.jog) {
@@ -720,11 +877,28 @@ window.addEventListener('keydown', (ev) => {
     const matchBtn = document.querySelector(`[data-axis="${entry.axis}"]`);
     startHoldJog(entry.axis, matchBtn);
   } else {
-    sendCommand('jog', {
-      dx: entry.vec[0] * jogStepMm,
-      dy: entry.vec[1] * jogStepMm,
-      dz: entry.vec[2] * jogStepMm,
-    });
+    const eff = resolveHoldAxis(entry.axis);
+    if (eff === 'j1+' || eff === 'j1-') {
+      rotateBaseStep(eff === 'j1+' ? BASE_STEP_DEG : -BASE_STEP_DEG);
+    } else if (eff === 'j2+' || eff === 'j2-') {
+      const radius = Math.hypot(lastPos.x, lastPos.y);
+      const angle = Math.atan2(lastPos.y, lastPos.x);
+      const nextR = clamp(radius + (eff === 'j2+' ? jogStepMm : -jogStepMm), ...BOUNDS.radius);
+      sendCommand('move', {
+        x: +clamp(nextR * Math.cos(angle), ...BOUNDS.x).toFixed(2),
+        y: +clamp(nextR * Math.sin(angle), ...BOUNDS.y).toFixed(2),
+        z: lastPos.z,
+        r: lastPos.r,
+      });
+    } else if (eff === 'j3+' || eff === 'j3-') {
+      sendCommand('jog', { dx: 0, dy: 0, dz: eff === 'j3+' ? jogStepMm : -jogStepMm });
+    } else {
+      sendCommand('jog', {
+        dx: entry.vec[0] * jogStepMm,
+        dy: entry.vec[1] * jogStepMm,
+        dz: entry.vec[2] * jogStepMm,
+      });
+    }
   }
 });
 
