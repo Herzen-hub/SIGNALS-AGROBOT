@@ -40,7 +40,7 @@ def load_config(path: str | Path | None = None) -> SorterConfig:
     target = (
         Path(path)
         if path is not None
-        else Path(__file__).resolve().parents[2] / "config" / "sorter_config.json"
+        else Path(__file__).resolve().parents[3] / "config" / "sorter_config.json"
     )
     raw = json.loads(target.read_text(encoding="utf-8"))
 

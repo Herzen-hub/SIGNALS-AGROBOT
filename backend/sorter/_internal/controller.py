@@ -203,12 +203,14 @@ class SorterController:
 
     def _prepare_manual(self) -> None:
         with self._state_lock:
+            was_auto = self._mode == "auto"
             self._mode = "manual"
         self._stop_auto_worker()
-        try:
-            self._driver.set_conveyor(False)
-        except Exception:
-            pass
+        if was_auto or self._driver.get_state().conveyor_running:
+            try:
+                self._driver.set_conveyor(False)
+            except Exception:
+                pass
         self._abort_event.clear()
 
     def home(self) -> None:
