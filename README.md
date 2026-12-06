@@ -23,7 +23,7 @@ Install these on your Windows PC before running the app:
 
 ---
 
-## Part 1: Quick Start (No Coding Required)
+## Part 1: Quick Start
 
 ### Step 1: Download and unzip the project
 1. On GitHub, click the green **`<> Code`** button and choose **Download ZIP**.
