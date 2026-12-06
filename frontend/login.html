@@ -21,6 +21,11 @@
         <h1 class="welcome-title" id="formTitle">Welcome</h1>
         <p class="welcome-subtitle" id="formSubtitle">Enter your operator credentials to sign in.</p>
 
+        <div id="setupBanner" class="setup-banner" role="status" hidden>
+          <strong>First-time setup needed:</strong> Open your local <code>.env</code> file, set
+          <code>AGROBOT_ADMIN_PASSWORD</code> to a password of your choice, save, and restart AgroBotics.
+        </div>
+
         <form id="authForm" novalidate>
           <div class="input-group">
             <label for="user" class="input-label">Username</label>

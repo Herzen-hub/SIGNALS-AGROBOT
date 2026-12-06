@@ -82,3 +82,4 @@ def test_html_pages_follow_modern_structure_and_safety_boundaries() -> None:
     assert 'id="speedSlider"' in pages["control"]
     assert 'id="mapOuterArc"' in pages["control"]
     assert 'id="mapInnerArc"' in pages["control"]
+    assert Path("start.bat").is_file()

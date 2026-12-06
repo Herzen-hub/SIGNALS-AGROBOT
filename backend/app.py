@@ -8,6 +8,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import socket
 import time
 from typing import Literal
 
@@ -303,7 +304,11 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:
-        return {"ok": True}
+        return {
+            "ok": True,
+            "authConfigured": auth_service.has_configured_login(),
+            "registrationEnabled": resolved_auth_cfg.allow_registration,
+        }
 
     @app.post("/api/login")
     def api_login(body: LoginRequest, response: Response) -> dict[str, object]:
@@ -602,10 +607,33 @@ def create_app(
 app = create_app()
 
 
+def _detect_lan_ip() -> str | None:
+    """Best-effort detection of this PC's local Wi-Fi/Ethernet IPv4 address."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1", 80))
+            ip = sock.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        return None
+    return None
+
+
 if __name__ == "__main__":
     import uvicorn
 
     load_dotenv(REPO_ROOT / ".env", override=False)
     host = os.getenv("AGROBOT_HOST", "0.0.0.0")
     port = int(os.getenv("AGROBOT_PORT", "8000"))
+    lan_ip = _detect_lan_ip() if host in {"0.0.0.0", "::"} else None
+
+    print("=" * 60)
+    print("  AgroBotics Mango Sorter Web App")
+    print(f"  Open on this PC:   http://127.0.0.1:{port}")
+    if lan_ip:
+        print(f"  Open on Wi-Fi:     http://{lan_ip}:{port}")
+    print("  Stop server:       Press Ctrl+C (or close this window)")
+    print("=" * 60)
+
     uvicorn.run("backend.app:app", host=host, port=port, reload=False)

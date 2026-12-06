@@ -100,6 +100,9 @@ class AuthConfig:
         )
 
 
+_PLACEHOLDER_ADMIN_PASSWORD = "replace-with-strong-password"
+
+
 class AuthService:
     """Manages operator login, scrypt user storage, and signed session cookies."""
 
@@ -108,6 +111,13 @@ class AuthService:
         self._lock = threading.Lock()
         self._secret_bytes = config.secret_key.encode("utf-8")
         self._users_path = Path(config.users_file)
+
+    def has_configured_login(self) -> bool:
+        """Return True if a non-placeholder admin password or registered user exists."""
+        admin_pw = self.config.admin_password.strip()
+        if admin_pw and admin_pw != _PLACEHOLDER_ADMIN_PASSWORD:
+            return True
+        return bool(self._load_users())
 
     def _load_users(self) -> dict[str, str]:
         if not self._users_path.exists():
