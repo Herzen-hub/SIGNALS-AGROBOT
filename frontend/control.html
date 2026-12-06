@@ -470,7 +470,11 @@
 
     <script>
         const $ = id => document.getElementById(id);
-        const toLogin = () => { location.href = 'login.html'; };
+        const toLogin = () => {
+            sessionStorage.removeItem('agrobotics_auth');
+            localStorage.removeItem('agrobotics_auth');
+            window.location.replace('login.html');
+        };
         const backToAdmin = () => { location.href = 'admin.html'; };
 
         let jogStepMm = 10;
@@ -541,6 +545,7 @@
             try {
                 const r = await fetch('/api/' + path, {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
                 });
@@ -575,7 +580,7 @@
             }
 
             try {
-                const res = await fetch('/api/status');
+                const res = await fetch('/api/status', { credentials: 'same-origin' });
                 if (res.status === 401) { toLogin(); return; }
                 const s = await res.json();
                 renderState(s);
@@ -587,8 +592,7 @@
         }
 
         async function logout() {
-            try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
-            sessionStorage.removeItem('agrobotics_auth');
+            try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
             toLogin();
         }
 
