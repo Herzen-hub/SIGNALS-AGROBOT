@@ -38,6 +38,8 @@ from backend.vision import (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = REPO_ROOT / "frontend"
 ASSETS_DIR = FRONTEND_DIR / "assets"
+STYLES_DIR = FRONTEND_DIR / "styles"
+JS_DIR = FRONTEND_DIR / "js"
 
 
 class LoginRequest(BaseModel):
@@ -241,13 +243,28 @@ def create_app(
             return RedirectResponse(url="/login.html", status_code=302)
         return FileResponse(FRONTEND_DIR / "control.html")
 
+    def _serve_static_file(
+        base_dir: Path, filename: str, media_type: str | None = None
+    ) -> FileResponse:
+        resolved = (base_dir / filename).resolve()
+        root = base_dir.resolve()
+        if root not in resolved.parents or not resolved.is_file():
+            raise HTTPException(status_code=404, detail="Asset not found.")
+        return FileResponse(resolved, media_type=media_type)
+
     @app.get("/assets/{filename:path}")
     def asset_file(filename: str) -> FileResponse:
-        resolved = (ASSETS_DIR / filename).resolve()
-        assets_root = ASSETS_DIR.resolve()
-        if assets_root not in resolved.parents or not resolved.is_file():
-            raise HTTPException(status_code=404, detail="Asset not found.")
-        return FileResponse(resolved)
+        return _serve_static_file(ASSETS_DIR, filename)
+
+    @app.get("/styles/{filename:path}")
+    def style_file(filename: str) -> FileResponse:
+        mt = "text/css; charset=utf-8" if filename.endswith(".css") else None
+        return _serve_static_file(STYLES_DIR, filename, media_type=mt)
+
+    @app.get("/js/{filename:path}")
+    def js_file(filename: str) -> FileResponse:
+        mt = "text/javascript; charset=utf-8" if filename.endswith(".js") else None
+        return _serve_static_file(JS_DIR, filename, media_type=mt)
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:
