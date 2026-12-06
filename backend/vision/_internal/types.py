@@ -8,6 +8,10 @@ from typing import Protocol
 import numpy as np
 
 
+class CameraSourceError(RuntimeError):
+    """Raised when a configured camera device, video file, or stream cannot be opened."""
+
+
 @dataclass(frozen=True)
 class RoiSpec:
     """Normalized [0..1] Region of Interest inside the camera frame."""
@@ -64,7 +68,9 @@ class DetectionResult:
 
 
 class CameraSource(Protocol):
-    """Pluggable frame provider (synthetic conveyor now; USB/IP camera in Stage 2)."""
+    """Pluggable frame provider (synthetic conveyor, USB webcam, video file, or IP stream)."""
+
+    source_kind: str
 
     def read_frame(self) -> np.ndarray: ...
 

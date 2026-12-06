@@ -83,6 +83,11 @@ class DobotLinkRpcDriver:
             "No connected Dobot Magician Lite found in DobotLink SearchDobot."
         )
 
+    def set_home_pose(self, pose: ArmPose) -> None:
+        self._bounds.validate(pose)
+        with self._lock:
+            self._home_pose = pose
+
     def home(self, abort_event: threading.Event) -> None:
         if abort_event.is_set():
             raise MotionAbortedError("Motion aborted by emergency stop.")

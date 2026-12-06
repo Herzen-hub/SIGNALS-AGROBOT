@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
+from collections.abc import Callable
 from datetime import datetime
 import threading
-import time
 
 from backend.dobot_bridge import (
+    ArmBusyError,
     ArmDriver,
+    ArmPose,
     BridgeDisconnectedError,
     MotionAbortedError,
 )
-from backend.vision import VisionPipeline
+from backend.vision import VisionPipeline, create_camera_source
 
-from .config import SorterConfig
+from .config import SorterConfig, save_config
+
+_TEACH_TARGETS = frozenset({"home", "small", "medium", "large"})
 
 
 class SorterController:
@@ -33,8 +38,11 @@ class SorterController:
         self._state_lock = threading.RLock()
         self._cmd_lock = threading.Lock()
         self._abort_event = threading.Event()
+        self._listeners_lock = threading.Lock()
+        self._listeners: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
 
         self._mode = "idle"
+        self._active_manual_cmd: str | None = None
         self._counts = {"small": 0, "medium": 0, "large": 0}
         self._small_max_mm = float(config.small_max_mm)
         self._med_max_mm = float(config.med_max_mm)
@@ -43,16 +51,44 @@ class SorterController:
         self._auto_thread: threading.Thread | None = None
         self._closed = False
 
+        if hasattr(self._driver, "add_state_callback"):
+            self._driver.add_state_callback(self._notify_listeners)
+
         self._vision.set_thresholds(self._small_max_mm, self._med_max_mm)
         driver_state = self._driver.get_state()
         self._add_log(
             f"[Ready] AgroBotics controller active (driver={driver_state.driver_name}, sim={driver_state.sim})."
         )
 
+    @property
+    def is_closed(self) -> bool:
+        """Whether the controller is shutting down."""
+        return self._closed
+
+    def subscribe(self, loop: asyncio.AbstractEventLoop, event: asyncio.Event) -> None:
+        """Register an asyncio event to wake when controller or bridge state changes."""
+        with self._listeners_lock:
+            self._listeners.add((loop, event))
+
+    def unsubscribe(self, loop: asyncio.AbstractEventLoop, event: asyncio.Event) -> None:
+        """Remove a previously registered SSE listener."""
+        with self._listeners_lock:
+            self._listeners.discard((loop, event))
+
+    def _notify_listeners(self) -> None:
+        with self._listeners_lock:
+            snapshot = list(self._listeners)
+        for loop, event in snapshot:
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                pass
+
     def _add_log(self, msg: str) -> None:
         stamp = datetime.now().strftime("%H:%M:%S")
         with self._state_lock:
             self._log.appendleft(f"[{stamp}] {msg}")
+        self._notify_listeners()
 
     def _stop_auto_worker(self) -> None:
         self._abort_event.set()
@@ -65,10 +101,14 @@ class SorterController:
     def set_auto(self, on: bool) -> None:
         """Start or pause the autonomous vision-guided mango-sorting loop."""
         if on:
+            if self._cmd_lock.locked():
+                raise ArmBusyError(
+                    "Arm is busy executing a manual command. Wait for completion or trigger E-STOP."
+                )
             arm_state = self._driver.get_state()
             if arm_state.driver_name == "versepy" and not arm_state.bridge_connected:
                 raise BridgeDisconnectedError(
-                    "DobotLab Virtual Simulation is not connected. Run simulation/Mango sorting arm.versepy in DobotLab first."
+                    "DobotLab Virtual Simulation is not connected. Run simulation/mango_sorting_arm.py in DobotLab first."
                 )
             with self._state_lock:
                 if self._mode == "auto" and self._auto_thread and self._auto_thread.is_alive():
@@ -93,6 +133,8 @@ class SorterController:
                 pass
             if was_auto:
                 self._add_log("Autonomous sorting paused.")
+            else:
+                self._notify_listeners()
 
     def _check_auto_active(self) -> None:
         with self._state_lock:
@@ -135,22 +177,24 @@ class SorterController:
                 last_label = None
 
                 size_key = det.label.lower()
-                bin_pose = self._config.bins[size_key]
+                with self._state_lock:
+                    bin_pose = self._config.bins[size_key]
 
+                # Preserve current wrist angle (r=None) over the conveyor to avoid unnecessary spin.
                 self._check_auto_active()
                 self._driver.move(
-                    det.pick_x, det.pick_y, self._config.safe_z, 0.0, self._abort_event
+                    det.pick_x, det.pick_y, self._config.safe_z, None, self._abort_event
                 )
                 self._driver.set_claw(False)
                 self._check_auto_active()
                 self._driver.move(
-                    det.pick_x, det.pick_y, self._config.pick_z, 0.0, self._abort_event
+                    det.pick_x, det.pick_y, self._config.pick_z, None, self._abort_event
                 )
                 self._driver.set_claw(True)
                 self._vision.consume_active_mango()
                 self._check_auto_active()
                 self._driver.move(
-                    det.pick_x, det.pick_y, self._config.safe_z, 0.0, self._abort_event
+                    det.pick_x, det.pick_y, self._config.safe_z, None, self._abort_event
                 )
                 self._check_auto_active()
                 self._driver.move(
@@ -213,34 +257,68 @@ class SorterController:
                 pass
         self._abort_event.clear()
 
+    def _run_manual(self, cmd_name: str, action: Callable[[], None]) -> None:
+        if not self._cmd_lock.acquire(blocking=False):
+            raise ArmBusyError(
+                "Arm is busy executing another command. Wait for completion or trigger E-STOP."
+            )
+        try:
+            with self._state_lock:
+                self._active_manual_cmd = cmd_name
+            self._notify_listeners()
+            self._prepare_manual()
+            action()
+        finally:
+            with self._state_lock:
+                self._active_manual_cmd = None
+            self._cmd_lock.release()
+            self._notify_listeners()
+
     def home(self) -> None:
         """Pause auto mode and move arm to calibrated Home pose."""
-        self._prepare_manual()
-        with self._cmd_lock:
-            self._driver.home(self._abort_event)
-        hp = self._config.home_pose
-        self._add_log(f"Dobot moved to Home ({hp.x:.0f}, {hp.y:.0f}, {hp.z:.0f}, {hp.r:.0f}).")
+        self._run_manual("home", lambda: self._driver.home(self._abort_event))
+        hp = self._driver.get_state().pose
+        self._add_log(
+            f"Dobot moved to Home ({hp.x:.0f}, {hp.y:.0f}, {hp.z:.0f}, R={hp.r:.0f})."
+        )
 
     def move(self, x: float, y: float, z: float, r: float | None = None) -> None:
         """Pause auto mode and move arm to validated XYZ[R] coordinates."""
-        self._prepare_manual()
-        with self._cmd_lock:
-            self._driver.move(x, y, z, r, self._abort_event)
+        self._run_manual("move", lambda: self._driver.move(x, y, z, r, self._abort_event))
         self._add_log(f"Manual move to ({float(x):.1f}, {float(y):.1f}, {float(z):.1f}) mm.")
 
     def jog(self, dx: float, dy: float, dz: float) -> None:
         """Pause auto mode and jog arm by validated relative mm offsets."""
-        self._prepare_manual()
-        with self._cmd_lock:
-            self._driver.jog(dx, dy, dz, self._abort_event)
+        self._run_manual("jog", lambda: self._driver.jog(dx, dy, dz, self._abort_event))
         self._add_log(f"Manual jog dX:{dx:+.1f}, dY:{dy:+.1f}, dZ:{dz:+.1f} mm.")
 
     def set_claw(self, closed: bool) -> None:
         """Pause auto mode and open or close the gripper claw."""
-        self._prepare_manual()
-        with self._cmd_lock:
-            self._driver.set_claw(bool(closed))
+        self._run_manual("claw", lambda: self._driver.set_claw(bool(closed)))
         self._add_log(f"Manual claw {'CLOSED' if closed else 'OPEN'}.")
+
+    def teach_pose(self, target: str, pose: ArmPose | None = None) -> ArmPose:
+        """Persist the current (or provided) arm pose as home or a sorting bin target."""
+        normalized = target.strip().lower()
+        if normalized not in _TEACH_TARGETS:
+            raise ValueError(
+                f"Invalid teach target '{target}'. Expected one of: home, small, medium, large."
+            )
+        resolved = pose if pose is not None else self._driver.get_state().pose
+        self._config.workspace_bounds.validate(resolved)
+        with self._state_lock:
+            if normalized == "home":
+                self._config.home_pose = resolved
+                self._driver.set_home_pose(resolved)
+            else:
+                self._config.bins[normalized] = resolved
+            self._config.small_max_mm = self._small_max_mm
+            self._config.med_max_mm = self._med_max_mm
+            save_config(self._config)
+        self._add_log(
+            f"Taught {normalized.upper()} pose -> ({resolved.x:.1f}, {resolved.y:.1f}, {resolved.z:.1f}, R={resolved.r:.1f})."
+        )
+        return resolved
 
     def reset_counts(self) -> None:
         """Reset Small/Medium/Large sorted mango counters to zero."""
@@ -248,11 +326,27 @@ class SorterController:
             self._counts = {"small": 0, "medium": 0, "large": 0}
         self._add_log("Mango size counters reset to 0.")
 
-    def calibrate_camera(self) -> float:
+    def calibrate_camera(self, known_length_mm: float = 100.0) -> float:
         """Calibrate pixel-to-mm scale against the known reference object in ROI."""
-        px_per_mm = self._vision.calibrate()
+        px_per_mm = self._vision.calibrate(known_length_mm=known_length_mm)
         self._add_log(f"Camera ROI calibrated: {px_per_mm:.3f} px/mm.")
         return px_per_mm
+
+    def set_camera_source(
+        self, source_spec: str, persist: bool = False
+    ) -> dict[str, object]:
+        """Validate, open, and switch the active vision source at runtime."""
+        new_source, normalized = create_camera_source(source_spec, self._config.vision)
+        self._vision.set_source(new_source, normalized)
+        if persist:
+            with self._state_lock:
+                self._config.vision.camera_source = normalized
+                self._config.small_max_mm = self._small_max_mm
+                self._config.med_max_mm = self._med_max_mm
+                save_config(self._config)
+        info = self._vision.get_source_info()
+        self._add_log(f"Switched camera source -> {info['source']} ({info['kind']}).")
+        return info
 
     def set_thresholds(self, small_max_mm: float, med_max_mm: float) -> None:
         """Validate and update mango length classification thresholds."""
@@ -271,6 +365,8 @@ class SorterController:
         arm_state = self._driver.get_state()
         det = self._vision.get_latest_detection()
         with self._state_lock:
+            active_cmd = self._active_manual_cmd or arm_state.active_command
+            busy = bool(self._active_manual_cmd is not None or arm_state.busy)
             return {
                 "mode": self._mode,
                 "sim": arm_state.sim,
@@ -282,14 +378,24 @@ class SorterController:
                     "medMax": self._med_max_mm,
                 },
                 "detection": det.to_dict() if det is not None else None,
+                "camera": self._vision.get_source_info(),
                 "bridgeConnected": arm_state.bridge_connected,
                 "driver": arm_state.driver_name,
+                "busy": busy,
+                "activeCommand": active_cmd,
+                "poses": {
+                    "home": self._config.home_pose.to_dict(),
+                    "bins": {
+                        k: v.to_dict() for k, v in self._config.bins.items()
+                    },
+                },
                 "log": list(self._log),
             }
 
     def close(self) -> None:
         """Shut down sorting worker, vision loop, and driver safely."""
         self._closed = True
+        self._notify_listeners()
         self._stop_auto_worker()
         self._vision.stop()
         self._driver.close()

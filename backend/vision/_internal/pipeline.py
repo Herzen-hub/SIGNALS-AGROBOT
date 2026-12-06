@@ -1,4 +1,4 @@
-"""Background vision loop, calibration routine, and MJPEG stream generator."""
+"""Background vision loop, calibration routine, source switching, and MJPEG generator."""
 
 from __future__ import annotations
 
@@ -28,8 +28,10 @@ class VisionPipeline:
         self._detector = MangoDetector(config)
 
         self._lock = threading.Lock()
+        self._source_lock = threading.Lock()
         self._small_max_mm = float(small_max_mm)
         self._med_max_mm = float(med_max_mm)
+        self._conveyor_running = False
 
         self._latest_frame: np.ndarray | None = None
         self._latest_jpeg: bytes | None = None
@@ -53,7 +55,8 @@ class VisionPipeline:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
-        self.source.close()
+        with self._source_lock:
+            self.source.close()
 
     def set_thresholds(self, small_max_mm: float, med_max_mm: float) -> None:
         """Update classification thresholds used on subsequent detections."""
@@ -63,16 +66,45 @@ class VisionPipeline:
 
     def set_conveyor_running(self, running: bool) -> None:
         """Synchronize synthetic conveyor motion with arm driver state."""
-        self.source.set_conveyor_running(running)
+        flag = bool(running)
+        with self._source_lock:
+            self._conveyor_running = flag
+            self.source.set_conveyor_running(flag)
+
+    def set_source(self, new_source: CameraSource, source_spec: str) -> None:
+        """Atomically replace the active CameraSource, release the old one, and refresh."""
+        with self._source_lock:
+            old_source = self.source
+            new_source.set_conveyor_running(self._conveyor_running)
+            self.source = new_source
+            with self._lock:
+                self.config.camera_source = source_spec
+            old_source.close()
+        self.step_once()
+
+    def get_source_info(self) -> dict[str, object]:
+        """Return active camera source metadata for status/SSE payloads."""
+        with self._source_lock:
+            kind = getattr(self.source, "source_kind", "synthetic")
+        with self._lock:
+            return {
+                "source": self.config.camera_source,
+                "kind": kind,
+                "pxPerMm": round(float(self.config.px_per_mm), 3),
+                "width": int(self.config.frame_width),
+                "height": int(self.config.frame_height),
+            }
 
     def consume_active_mango(self) -> None:
         """Remove active mango when picked and immediately refresh frame/detection."""
-        self.source.consume_active_mango()
+        with self._source_lock:
+            self.source.consume_active_mango()
         self.step_once()
 
     def step_once(self) -> DetectionResult | None:
         """Capture one frame, run OpenCV detection, encode JPEG, and cache results."""
-        frame = self.source.read_frame()
+        with self._source_lock:
+            frame = self.source.read_frame()
         with self._lock:
             small_max = self._small_max_mm
             med_max = self._med_max_mm
@@ -114,11 +146,15 @@ class VisionPipeline:
 
     def calibrate(self, known_length_mm: float = 100.0) -> float:
         """Calibrate px_per_mm against a known-length reference object in the ROI."""
-        cal_frame = self.source.render_calibration_frame(known_length_mm=known_length_mm)
+        known = float(known_length_mm)
+        if known <= 0:
+            raise ValueError("Calibration reference length must be positive.")
+        with self._source_lock:
+            cal_frame = self.source.render_calibration_frame(known_length_mm=known)
         major_px = self._detector.measure_major_px(cal_frame)
         if major_px is None or major_px <= 0:
             raise ValueError("Calibration target was not detected inside the pickup ROI.")
-        new_px_per_mm = round(major_px / float(known_length_mm), 3)
+        new_px_per_mm = round(major_px / known, 3)
         with self._lock:
             self.config.px_per_mm = new_px_per_mm
         self.step_once()

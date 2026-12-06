@@ -4,6 +4,7 @@ from ._internal.dobotlink_driver import DobotLinkRpcDriver
 from ._internal.factory import create_driver
 from ._internal.mock_driver import MockSimDriver
 from ._internal.types import (
+    ArmBusyError,
     ArmDriver,
     ArmPose,
     ArmState,
@@ -15,6 +16,7 @@ from ._internal.types import (
 from ._internal.versepy_driver import VersePyBridgeDriver
 
 __all__ = [
+    "ArmBusyError",
     "ArmDriver",
     "ArmPose",
     "ArmState",

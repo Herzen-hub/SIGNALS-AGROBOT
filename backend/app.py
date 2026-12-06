@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import hmac
+import json
 import os
 from pathlib import Path
+import time
+from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -15,7 +18,9 @@ from pydantic import BaseModel
 
 from backend.auth import AuthConfig, AuthService, SESSION_COOKIE_NAME
 from backend.dobot_bridge import (
+    ArmBusyError,
     ArmDriver,
+    ArmPose,
     BridgeDisconnectedError,
     MotionAbortedError,
     VersePyBridgeDriver,
@@ -23,7 +28,12 @@ from backend.dobot_bridge import (
     create_driver,
 )
 from backend.sorter import SorterConfig, SorterController, load_config
-from backend.vision import SyntheticConveyorSource, VisionPipeline
+from backend.vision import (
+    CameraSourceError,
+    SyntheticConveyorSource,
+    VisionPipeline,
+    create_camera_source,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = REPO_ROOT / "frontend"
@@ -66,7 +76,29 @@ class BridgeStateRequest(BaseModel):
     clawClosed: bool | None = None
     conveyorRunning: bool | None = None
     ackCmdId: str | None = None
+    ackEstopSeq: int | None = None
     error: str | None = None
+
+
+class BridgeHeartbeatRequest(BaseModel):
+    pose: dict[str, float] | None = None
+    clawClosed: bool | None = None
+    conveyorRunning: bool | None = None
+    ackEstopSeq: int | None = None
+
+
+class TeachPoseRequest(BaseModel):
+    target: Literal["home", "small", "medium", "large"]
+    pose: dict[str, float] | None = None
+
+
+class CameraSourceRequest(BaseModel):
+    source: str
+    persist: bool = False
+
+
+class CalibrateCamRequest(BaseModel):
+    knownLengthMm: float = 100.0
 
 
 def create_app(
@@ -74,6 +106,7 @@ def create_app(
     auth_config: AuthConfig | None = None,
     driver: ArmDriver | None = None,
     bridge_token: str | None = None,
+    camera_source: str | None = None,
     start_vision: bool = True,
 ) -> FastAPI:
     """Construct an isolated FastAPI application instance."""
@@ -101,12 +134,27 @@ def create_app(
         else bridge_token.strip()
     )
 
-    source = SyntheticConveyorSource(
-        width=sorter_cfg.vision.frame_width,
-        height=sorter_cfg.vision.frame_height,
-        roi=sorter_cfg.vision.roi,
-        px_per_mm=sorter_cfg.vision.px_per_mm,
+    desired_camera = (
+        camera_source
+        if camera_source is not None
+        else os.getenv("CAMERA_SOURCE", sorter_cfg.vision.camera_source)
     )
+    camera_fallback_note: str | None = None
+    try:
+        source, normalized_camera = create_camera_source(desired_camera, sorter_cfg.vision)
+        sorter_cfg.vision.camera_source = normalized_camera
+    except (CameraSourceError, ValueError) as exc:
+        camera_fallback_note = (
+            f"Camera source '{desired_camera}' unavailable ({exc}); fell back to synthetic."
+        )
+        source = SyntheticConveyorSource(
+            width=sorter_cfg.vision.frame_width,
+            height=sorter_cfg.vision.frame_height,
+            roi=sorter_cfg.vision.roi,
+            px_per_mm=sorter_cfg.vision.px_per_mm,
+        )
+        sorter_cfg.vision.camera_source = "synthetic"
+
     vision = VisionPipeline(
         source=source,
         config=sorter_cfg.vision,
@@ -118,6 +166,8 @@ def create_app(
         driver=resolved_driver,
         vision=vision,
     )
+    if camera_fallback_note is not None:
+        controller._add_log(camera_fallback_note)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -164,9 +214,9 @@ def create_app(
     def _handle_control_error(exc: Exception) -> JSONResponse:
         if isinstance(exc, (WorkspaceError, ValueError)):
             return JSONResponse(status_code=400, content={"detail": str(exc)})
-        if isinstance(exc, BridgeDisconnectedError):
+        if isinstance(exc, (BridgeDisconnectedError, CameraSourceError)):
             return JSONResponse(status_code=503, content={"detail": str(exc)})
-        if isinstance(exc, MotionAbortedError):
+        if isinstance(exc, (MotionAbortedError, ArmBusyError)):
             return JSONResponse(status_code=409, content={"detail": str(exc)})
         return JSONResponse(status_code=500, content={"detail": str(exc)})
 
@@ -240,6 +290,54 @@ def create_app(
     def api_status(_user: str = Depends(require_user)) -> dict[str, object]:
         return controller.get_status()
 
+    @app.get("/api/events")
+    async def api_events(
+        request: Request,
+        max_events: int | None = Query(default=None, ge=1, le=100),
+        _user: str = Depends(require_user),
+    ) -> StreamingResponse:
+        async def event_stream():
+            loop = asyncio.get_running_loop()
+            wake = asyncio.Event()
+            controller.subscribe(loop, wake)
+            sent = 0
+            last_payload: str | None = None
+            last_emit = time.monotonic()
+            try:
+                while not controller.is_closed:
+                    if await request.is_disconnected():
+                        break
+                    payload = json.dumps(controller.get_status(), separators=(",", ":"))
+                    now = time.monotonic()
+                    if payload != last_payload:
+                        last_payload = payload
+                        last_emit = now
+                        yield f"event: status\ndata: {payload}\n\n"
+                        sent += 1
+                        if max_events is not None and sent >= max_events:
+                            break
+                    elif (now - last_emit) >= 15.0:
+                        last_emit = now
+                        yield ": keepalive\n\n"
+
+                    wake.clear()
+                    try:
+                        await asyncio.wait_for(wake.wait(), timeout=0.5)
+                    except asyncio.TimeoutError:
+                        pass
+            finally:
+                controller.unsubscribe(loop, wake)
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @app.get("/api/video_feed")
     def api_video_feed(_user: str = Depends(require_user)) -> StreamingResponse:
         return StreamingResponse(
@@ -266,10 +364,25 @@ def create_app(
         return {"ok": True}
 
     @app.post("/api/calibrate-cam")
-    def api_calibrate_cam(_user: str = Depends(require_user)) -> Response:
+    def api_calibrate_cam(
+        body: CalibrateCamRequest | None = None,
+        _user: str = Depends(require_user),
+    ) -> Response:
         try:
-            px_per_mm = controller.calibrate_camera()
+            known_mm = body.knownLengthMm if body is not None else 100.0
+            px_per_mm = controller.calibrate_camera(known_length_mm=known_mm)
             return JSONResponse(status_code=200, content={"ok": True, "pxPerMm": px_per_mm})
+        except Exception as exc:
+            return _handle_control_error(exc)
+
+    @app.post("/api/camera-source")
+    def api_camera_source(
+        body: CameraSourceRequest,
+        _user: str = Depends(require_user),
+    ) -> Response:
+        try:
+            camera = controller.set_camera_source(body.source, persist=body.persist)
+            return JSONResponse(status_code=200, content={"ok": True, "camera": camera})
         except Exception as exc:
             return _handle_control_error(exc)
 
@@ -313,6 +426,30 @@ def create_app(
         except Exception as exc:
             return _handle_control_error(exc)
 
+    @app.post("/api/config/teach")
+    def api_teach_pose(body: TeachPoseRequest, _user: str = Depends(require_user)) -> Response:
+        try:
+            explicit_pose: ArmPose | None = None
+            if body.pose is not None:
+                current_r = float(controller.get_status()["pos"]["r"])
+                explicit_pose = ArmPose(
+                    x=float(body.pose["x"]),
+                    y=float(body.pose["y"]),
+                    z=float(body.pose["z"]),
+                    r=float(body.pose.get("r", current_r)),
+                )
+            taught = controller.teach_pose(body.target, pose=explicit_pose)
+            return JSONResponse(
+                status_code=200,
+                content={"ok": True, "target": body.target, "pose": taught.to_dict()},
+            )
+        except KeyError as exc:
+            return JSONResponse(
+                status_code=400, content={"detail": f"Missing pose coordinate: {exc}"}
+            )
+        except Exception as exc:
+            return _handle_control_error(exc)
+
     @app.get("/api/bridge/ping")
     def api_bridge_ping(_auth: None = Depends(require_bridge_access)) -> dict[str, object]:
         state = resolved_driver.get_state()
@@ -320,13 +457,37 @@ def create_app(
 
     @app.get("/api/bridge/next")
     async def api_bridge_next(
-        timeout: float = Query(default=0.5, ge=0.0, le=5.0),
+        timeout: float = Query(default=0.5, ge=0.0, le=15.0),
         _auth: None = Depends(require_bridge_access),
     ) -> dict[str, object]:
         if isinstance(resolved_driver, VersePyBridgeDriver):
             cmd = await asyncio.to_thread(resolved_driver.poll_next_command, timeout)
             return {"command": cmd}
         return {"command": None}
+
+    @app.post("/api/bridge/heartbeat")
+    async def api_bridge_heartbeat(
+        body: BridgeHeartbeatRequest,
+        wait: float = Query(default=0.0, ge=0.0, le=5.0),
+        _auth: None = Depends(require_bridge_access),
+    ) -> dict[str, object]:
+        if isinstance(resolved_driver, VersePyBridgeDriver):
+            return await asyncio.to_thread(
+                resolved_driver.record_heartbeat,
+                pose=body.pose,
+                claw_closed=body.clawClosed,
+                conveyor_running=body.conveyorRunning,
+                ack_estop_seq=body.ackEstopSeq,
+                wait_s=wait,
+            )
+        return {
+            "ok": True,
+            "bridgeConnected": False,
+            "estopPending": False,
+            "estopSeq": 0,
+            "busy": False,
+            "activeCommand": None,
+        }
 
     @app.post("/api/bridge/state")
     def api_bridge_state(
@@ -339,6 +500,7 @@ def create_app(
                 claw_closed=body.clawClosed,
                 conveyor_running=body.conveyorRunning,
                 ack_cmd_id=body.ackCmdId,
+                ack_estop_seq=body.ackEstopSeq,
                 error=body.error,
             )
             return {"ok": True, "bridgeConnected": state.bridge_connected}
