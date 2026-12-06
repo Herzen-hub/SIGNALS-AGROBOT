@@ -26,7 +26,7 @@ const BASE_STEP_DEG = 15;
 const HOLD_KEEPALIVE_MS = 400;
 
 let jogMode = 'hold'; // 'hold' | 'step'
-let jogFrame = 'cartesian'; // 'cartesian' | 'joint'
+let jogFrame = 'joint'; // 'joint' (arm polar: J1 base + J2 reach + Z) | 'cartesian' (linear XYZ)
 let jogStepMm = 10;
 let demoMode = false;
 let keyboardArmed = false;
@@ -441,8 +441,9 @@ const JOINT_FRAME_AXIS = {
   'x-': 'j2-',
   'y+': 'j1+',
   'y-': 'j1-',
-  'z+': 'j3+',
-  'z-': 'j3-',
+  // Keep vertical Z in straight Cartesian Z so Up/Down never tilts or inverts forearm J3.
+  'z+': 'z+',
+  'z-': 'z-',
   'r+': 'j4+',
   'r-': 'j4-',
 };
@@ -588,12 +589,12 @@ const PAD_LABELS = {
     'z-': 'Down (-Z)',
   },
   joint: {
-    'x+': 'Arm Out (J2+)',
-    'x-': 'Arm In (J2-)',
-    'y+': 'Base Left (J1+)',
-    'y-': 'Base Right (J1-)',
-    'z+': 'Forearm Up (J3+)',
-    'z-': 'Forearm Dn (J3-)',
+    'x+': 'Extend (J2+)',
+    'x-': 'Retract (J2-)',
+    'y+': 'Rotate Left (J1+)',
+    'y-': 'Rotate Right (J1-)',
+    'z+': 'Up (+Z)',
+    'z-': 'Down (-Z)',
   },
 };
 
