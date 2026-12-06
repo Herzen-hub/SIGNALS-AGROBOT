@@ -267,19 +267,6 @@
 
     <script>
         const REDIRECT_URL = 'admin.html';
-        const STORAGE_KEY = 'Storage';
-
-        // Default account + any newly registered accounts in localStorage
-        function getUsers() {
-            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-            return { Mango: 'Dumango', ...saved };
-        }
-
-        function saveUser(username, password) {
-            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-            saved[username] = password;
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-        }
 
         const authForm = document.getElementById('authForm');
         const userInput = document.getElementById('user');
@@ -330,39 +317,53 @@
             }
         });
 
-        // Handle Login or Registration
-        authForm.addEventListener('submit', (e) => {
+        // Handle Login or Registration via backend API
+        authForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const username = userInput.value.trim();
             const password = passInput.value;
-            const users = getUsers();
 
-            if (isRegisterMode) {
-                if (!username) {
-                    setStatus('Please enter a valid username.', 'error');
+            if (!username) {
+                setStatus('Please enter a valid username.', 'error');
+                return;
+            }
+
+            const endpoint = isRegisterMode ? '/api/register' : '/api/login';
+            submitBtn.disabled = true;
+            setStatus('', '');
+
+            try {
+                const res = await fetch(endpoint, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+
+                let data = {};
+                try {
+                    data = await res.json();
+                } catch (err) {}
+
+                if (!res.ok) {
+                    setStatus(data.detail || (isRegisterMode ? 'Registration failed.' : 'Invalid user or password.'), 'error');
                     return;
                 }
-                if (Object.prototype.hasOwnProperty.call(users, username)) {
-                    setStatus('Username already exists. Choose another one.', 'error');
-                    return;
-                }
 
-                saveUser(username, password);
-                setStatus('Account registered! You can now sign in.', 'success');
-
-                // Switch back to Sign In mode with the new username pre-filled
-                setTimeout(() => {
-                    toggleModeBtn.click();
-                    userInput.value = username;
-                    setStatus('Account created. Enter your password to sign in.', 'success');
-                }, 900);
-            } else {
-                if (Object.prototype.hasOwnProperty.call(users, username) && users[username] === password) {
-                    sessionStorage.setItem('agrobotics_auth', '1');
-                    window.location.href = REDIRECT_URL;
+                if (isRegisterMode) {
+                    setStatus('Account registered! You can now sign in.', 'success');
+                    setTimeout(() => {
+                        toggleModeBtn.click();
+                        userInput.value = username;
+                        setStatus('Account created. Enter your password to sign in.', 'success');
+                    }, 900);
                 } else {
-                    setStatus('Invalid user or password.', 'error');
+                    window.location.href = REDIRECT_URL;
                 }
+            } catch (err) {
+                setStatus('Cannot reach the AgroBotics server.', 'error');
+            } finally {
+                submitBtn.disabled = false;
             }
         });
     </script>

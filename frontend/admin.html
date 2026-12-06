@@ -488,7 +488,7 @@
             </div>
 
             <div class="camera-viewport">
-                <img id="camFeed" class="camera-stream" src="/api/video_feed" alt="Live conveyor camera feed" onerror="handleStreamError()">
+                <img id="camFeed" class="camera-stream" src="/api/video_feed" alt="Live conveyor camera feed" onload="handleStreamLoad()" onerror="handleStreamError()">
                 <canvas id="camOverlay" class="camera-canvas" width="800" height="450"></canvas>
 
                 <div class="camera-hud-top">
@@ -604,6 +604,7 @@
         let showBoxes = true;
         let streamOffline = false;
         let lastLiveDetection = null;
+        let thresholdsInitialized = false;
 
         let simState = {
             mode: 'idle',
@@ -627,6 +628,7 @@
             try {
                 await fetch('/api/auto', {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ on: false })
                 });
@@ -638,6 +640,13 @@
             const time = new Date().toLocaleTimeString();
             simState.log.unshift(`[${time}] ${msg}`);
             simState.log = simState.log.slice(0, 30);
+        }
+
+        function handleStreamLoad() {
+            streamOffline = false;
+            $('camFeed').style.display = 'block';
+            $('camDot').classList.remove('offline');
+            $('camStatusText').textContent = 'CAM-01 • OVERHEAD CONVEYOR';
         }
 
         function handleStreamError() {
@@ -778,6 +787,7 @@
             try {
                 const r = await fetch('/api/' + path, {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
                 });
@@ -794,9 +804,15 @@
 
         function renderState(s) {
             const m = $('mode');
-            m.textContent = s.mode === 'auto' ? 'Sorting' : 'Idle';
+            m.textContent = s.mode === 'auto' ? 'Sorting' : s.mode === 'manual' ? 'Manual' : 'Idle';
             m.className = 'pill ' + (s.mode === 'auto' ? 'auto' : '');
             $('sim').hidden = !s.sim;
+
+            if (!thresholdsInitialized && s.thresholds) {
+                $('th-small').value = s.thresholds.smallMax;
+                $('th-med').value = s.thresholds.medMax;
+                thresholdsInitialized = true;
+            }
 
             const isClosed = Boolean(s.clawClosed ?? s.claw);
             $('clawState').textContent = isClosed ? 'CLOSED' : 'OPEN';
@@ -817,6 +833,15 @@
                 $('det-conf').textContent = `${s.detection.confidence}%`;
                 $('det-target').textContent = `${s.detection.pickX}, ${s.detection.pickY}`;
                 drawOverlay(s.detection, streamOffline);
+            } else {
+                lastLiveDetection = null;
+                const clsEl = $('det-class');
+                clsEl.textContent = '–';
+                clsEl.className = 'stat-value';
+                $('det-dims').textContent = '–';
+                $('det-conf').textContent = '–';
+                $('det-target').textContent = '–';
+                drawOverlay(null, streamOffline);
             }
 
             $('log').innerHTML = s.log.map(l => '<li>' + String(l).replace(/</g, '&lt;') + '</li>').join('');
@@ -842,7 +867,7 @@
             }
 
             try {
-                const res = await fetch('/api/status');
+                const res = await fetch('/api/status', { credentials: 'same-origin' });
                 if (res.status === 401) { toLogin(); return; }
                 const s = await res.json();
                 renderState(s);
