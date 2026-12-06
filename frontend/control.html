@@ -1,605 +1,301 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AgroBotics — Manual Dobot Control</title>
-    <style>
-        body, html {
-            margin: 0;
-            padding: 0;
-            min-height: 100%;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background-color: #121216;
-            color: #FFFFFF;
-            box-sizing: border-box;
-        }
-
-        *, *::before, *::after {
-            box-sizing: inherit;
-        }
-
-        /* Top Bar */
-        .top-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 16px;
-            padding: 16px 32px;
-            background-color: #1A1A20;
-            border-bottom: 1px solid #3A3A41;
-        }
-
-        .brand-group {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .logo-icon {
-            width: 32px;
-            height: auto;
-        }
-
-        .logo-text {
-            font-size: 20px;
-            font-weight: 700;
-            color: #FFFFFF;
-        }
-
-        .logo-text span {
-            color: #F58B24;
-        }
-
-        .divider {
-            color: #3A3A41;
-            font-size: 20px;
-        }
-
-        .page-title {
-            font-size: 16px;
-            font-weight: 500;
-            color: #A0A0A8;
-            margin: 0;
-        }
-
-        .header-actions {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            flex-wrap: wrap;
-        }
-
-        /* Pills */
-        .pill {
-            padding: 6px 14px;
-            border-radius: 999px;
-            font-size: 13px;
-            font-weight: 600;
-            background-color: #2A2A31;
-            border: 1px solid #3A3A41;
-            color: #A0A0A8;
-        }
-
-        .pill.manual {
-            background-color: rgba(96, 165, 250, 0.15);
-            border-color: #60A5FA;
-            color: #93C5FD;
-        }
-
-        .pill.off {
-            background-color: rgba(218, 54, 51, 0.15);
-            border-color: #DA3633;
-            color: #F85149;
-        }
-
-        .pill.sim {
-            background-color: rgba(245, 139, 36, 0.15);
-            border-color: #F58B24;
-            color: #F58B24;
-        }
-
-        /* Layout */
-        .dashboard-container {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-            gap: 20px;
-            padding: 24px 32px;
-            max-width: 1200px;
-            margin: 0 auto;
-        }
-
-        .panel-card {
-            background-color: #1A1A20;
-            border: 1px solid #3A3A41;
-            border-radius: 12px;
-            padding: 24px;
-        }
-
-        .panel-card.full-width {
-            grid-column: 1 / -1;
-        }
-
-        .card-header-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 12px;
-            margin-bottom: 16px;
-        }
-
-        .card-title {
-            font-size: 16px;
-            font-weight: 600;
-            color: #FFFFFF;
-            margin: 0 0 16px 0;
-        }
-
-        .card-header-row .card-title {
-            margin-bottom: 0;
-        }
-
-        .card-sub-title {
-            font-size: 13px;
-            font-weight: 600;
-            color: #A0A0A8;
-            margin: 22px 0 12px 0;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        /* Step Selector */
-        .step-group {
-            display: inline-flex;
-            background-color: #2A2A31;
-            border: 1px solid #3A3A41;
-            border-radius: 8px;
-            padding: 3px;
-            gap: 3px;
-        }
-
-        .step-btn {
-            border: none;
-            background: transparent;
-            color: #A0A0A8;
-            font-family: inherit;
-            font-size: 12px;
-            font-weight: 600;
-            padding: 6px 10px;
-            border-radius: 6px;
-            cursor: pointer;
-        }
-
-        .step-btn.active {
-            background-color: #F58B24;
-            color: #FFFFFF;
-        }
-
-        /* Buttons */
-        .btn {
-            font-family: inherit;
-            font-size: 15px;
-            font-weight: 600;
-            padding: 12px 16px;
-            border-radius: 8px;
-            border: 1px solid #3A3A41;
-            background-color: #2A2A31;
-            color: #FFFFFF;
-            cursor: pointer;
-            min-height: 48px;
-            transition: background-color 0.15s, border-color 0.15s;
-        }
-
-        .btn:hover {
-            background-color: #3A3A41;
-            border-color: #52525B;
-        }
-
-        .btn:focus-visible, .input-field:focus-visible {
-            outline: 2px solid #F58B24;
-            outline-offset: 2px;
-        }
-
-        .btn-primary {
-            background-color: #F58B24;
-            border-color: #F58B24;
-            color: #FFFFFF;
-        }
-
-        .btn-primary:hover {
-            background-color: #E07D1F;
-            border-color: #E07D1F;
-        }
-
-        .btn-stop {
-            width: 100%;
-            background-color: #DA3633;
-            border-color: #DA3633;
-            color: #FFFFFF;
-            font-size: 20px;
-            font-weight: 700;
-            letter-spacing: 1px;
-            min-height: 64px;
-        }
-
-        .btn-stop:hover {
-            background-color: #B62324;
-            border-color: #B62324;
-        }
-
-        .btn-sm {
-            min-height: 36px;
-            padding: 6px 14px;
-            font-size: 13px;
-        }
-
-        .stop-disclaimer {
-            margin: 10px 0 0 0;
-            color: #A0A0A8;
-            font-size: 13px;
-        }
-
-        /* Grids */
-        .button-row {
-            display: flex;
-            gap: 10px;
-            flex-wrap: wrap;
-            margin-top: 12px;
-        }
-
-        .button-row > * {
-            flex: 1;
-        }
-
-        .stat-grid-4 {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 10px;
-            text-align: center;
-        }
-
-        .stat-box {
-            background-color: #2A2A31;
-            border: 1px solid #3A3A41;
-            border-radius: 8px;
-            padding: 12px 8px;
-            text-align: center;
-        }
-
-        .stat-value {
-            display: block;
-            font-size: 22px;
-            font-weight: 700;
-            color: #FFFFFF;
-            font-variant-numeric: tabular-nums;
-        }
-
-        .stat-label {
-            display: block;
-            font-size: 12px;
-            color: #A0A0A8;
-            margin-top: 4px;
-        }
-
-        .jog-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 10px;
-        }
-
-        .xyz-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 12px;
-        }
-
-        .input-label {
-            display: block;
-            font-size: 13px;
-            color: #A0A0A8;
-            margin-bottom: 6px;
-        }
-
-        .input-field {
-            width: 100%;
-            padding: 12px;
-            background-color: #2A2A31;
-            border: 1px solid #3A3A41;
-            border-radius: 8px;
-            color: #FFFFFF;
-            font-size: 16px;
-        }
-
-        .input-field:focus {
-            outline: none;
-            border-color: #F58B24;
-        }
-
-        .meta-line {
-            margin-top: 14px;
-            font-size: 13px;
-            color: #A0A0A8;
-        }
-
-        .meta-line span {
-            color: #FFFFFF;
-            font-weight: 600;
-        }
-
-        .error-text {
-            color: #F85149;
-            font-size: 14px;
-            font-weight: 600;
-            min-height: 20px;
-            margin: 12px 0 0 0;
-        }
-
-        .activity-log {
-            margin: 0;
-            padding: 12px;
-            list-style: none;
-            background-color: #121216;
-            border: 1px solid #3A3A41;
-            border-radius: 8px;
-            font-family: ui-monospace, Consolas, "Courier New", monospace;
-            font-size: 13px;
-            line-height: 1.6;
-            color: #A0A0A8;
-            max-height: 210px;
-            overflow-y: auto;
-        }
-
-        .activity-log li {
-            border-bottom: 1px solid #2A2A31;
-            padding: 4px 0;
-        }
-
-        .activity-log li:last-child {
-            border-bottom: none;
-        }
-
-        @media (max-width: 768px) {
-            .top-header {
-                padding: 16px 20px;
-            }
-            .dashboard-container {
-                padding: 16px 20px;
-            }
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgroBotics — Manual Dobot Control</title>
+  <link rel="stylesheet" href="/styles/tokens.css">
+  <link rel="stylesheet" href="/styles/app.css">
 </head>
 <body>
+  <header class="top-header">
+    <div class="brand-group">
+      <img src="/assets/logo.jpg" alt="AgroBotics Logo" class="logo-icon" width="32" height="32">
+      <div class="logo-text"><span>Agro</span>Botics</div>
+      <span class="divider" aria-hidden="true">/</span>
+      <h1 class="page-title">Manual Control — Dobot Arm</h1>
+    </div>
 
-    <header class="top-header">
-        <div class="brand-group">
-            <img src="assets/logo.jpg" alt="AgroBotics Logo" class="logo-icon">
-            <div class="logo-text"><span>Agro</span>Botics</div>
-            <span class="divider">/</span>
-            <h1 class="page-title">Manual Control — Dobot Arm</h1>
+    <nav class="header-nav" aria-label="Primary controls">
+      <div class="status-pills" aria-live="polite">
+        <span id="bridgePill" class="pill">Bridge: Checking…</span>
+        <span id="sim" class="pill sim" hidden>Simulation</span>
+        <span id="mode" class="pill manual">Manual</span>
+      </div>
+      <a href="/admin.html" class="btn btn-sm btn-primary">Admin Dashboard</a>
+      <button type="button" class="btn btn-sm" id="simToggleBtn" aria-pressed="false">Demo Mode: Off</button>
+      <button type="button" class="btn btn-sm" id="logoutBtn">Log out</button>
+    </nav>
+  </header>
+
+  <main class="console-grid">
+    <!-- Emergency Stop -->
+    <section class="panel-card full-width" aria-label="Emergency stop">
+      <button type="button" class="btn btn-stop" id="stopBtn">EMERGENCY STOP</button>
+      <p class="stop-disclaimer">
+        Immediately halts arm motion, stops the conveyor, and opens the claw. Does not replace a physical hardware E-stop.
+      </p>
+    </section>
+
+    <!-- Left Column: DRO + Split XY/Z Jog + Wrist R + Move Form -->
+    <div class="console-column">
+      <section class="panel-card" aria-labelledby="jogHeading">
+        <div class="card-header-row">
+          <h2 id="jogHeading" class="card-title">Dobot Position &amp; Jog</h2>
+          <div class="step-group" role="group" aria-label="Jog step size">
+            <button type="button" class="step-btn" data-step="1" aria-pressed="false">1 mm</button>
+            <button type="button" class="step-btn" data-step="10" aria-pressed="true">10 mm</button>
+            <button type="button" class="step-btn" data-step="25" aria-pressed="false">25 mm</button>
+          </div>
         </div>
 
-        <div class="header-actions">
-            <span id="sim" class="pill sim" hidden>Simulation</span>
-            <span id="mode" class="pill manual">Manual</span>
-            <button type="button" class="btn btn-sm btn-primary" onclick="backToAdmin()">Admin Dashboard</button>
-            <button type="button" class="btn btn-sm" id="simToggleBtn" onclick="toggleDemoMode()">Demo Mode: Off</button>
-            <button type="button" class="btn btn-sm" onclick="logout()">Log out</button>
+        <dl class="stat-grid-4">
+          <div class="stat-box">
+            <dd id="px" class="stat-value">–</dd>
+            <dt class="stat-label">X (mm)</dt>
+            <div class="axis-meter" aria-hidden="true"><div id="bar-x" class="axis-meter-fill"></div></div>
+          </div>
+          <div class="stat-box">
+            <dd id="py" class="stat-value">–</dd>
+            <dt class="stat-label">Y (mm)</dt>
+            <div class="axis-meter" aria-hidden="true"><div id="bar-y" class="axis-meter-fill"></div></div>
+          </div>
+          <div class="stat-box">
+            <dd id="pz" class="stat-value">–</dd>
+            <dt class="stat-label">Z (mm)</dt>
+            <div class="axis-meter" aria-hidden="true"><div id="bar-z" class="axis-meter-fill"></div></div>
+          </div>
+          <div class="stat-box">
+            <dd id="pr" class="stat-value">–</dd>
+            <dt class="stat-label">R (deg)</dt>
+            <div class="axis-meter" aria-hidden="true"><div id="bar-r" class="axis-meter-fill"></div></div>
+          </div>
+        </dl>
+
+        <h3 class="card-sub-title">Planar XY &amp; Vertical Z (<span id="stepLabel">10</span> mm steps)</h3>
+        <div class="jog-split">
+          <div class="xy-cross" role="group" aria-label="XY planar jog">
+            <span></span>
+            <button type="button" class="btn" data-jog="1,0,0" data-motion-control>Forward (+X)</button>
+            <span></span>
+            <button type="button" class="btn" data-jog="0,1,0" data-motion-control>Left (+Y)</button>
+            <button type="button" class="btn btn-primary" id="homeBtn" data-motion-control>Home</button>
+            <button type="button" class="btn" data-jog="0,-1,0" data-motion-control>Right (-Y)</button>
+            <span></span>
+            <button type="button" class="btn" data-jog="-1,0,0" data-motion-control>Back (-X)</button>
+            <span></span>
+          </div>
+
+          <div class="z-column" role="group" aria-label="Z vertical jog">
+            <button type="button" class="btn btn-z" data-jog="0,0,1" data-motion-control>Up (+Z)</button>
+            <button type="button" class="btn btn-z" data-jog="0,0,-1" data-motion-control>Down (-Z)</button>
+          </div>
         </div>
-    </header>
 
-    <main class="dashboard-container">
+        <h3 class="card-sub-title">Wrist Rotation &amp; Claw Gripper</h3>
+        <div class="wrist-claw-row">
+          <button type="button" class="btn btn-sm" id="rotNegBtn" data-motion-control>-R 15°</button>
+          <button type="button" class="btn btn-sm" id="rotPosBtn" data-motion-control>+R 15°</button>
+          <button type="button" class="btn btn-sm" id="closeClawBtn" data-motion-control aria-pressed="false">Close claw</button>
+          <button type="button" class="btn btn-sm" id="openClawBtn" data-motion-control aria-pressed="true">Open claw</button>
+        </div>
 
-        <!-- Emergency Stop -->
-        <section class="panel-card full-width">
-            <button type="button" class="btn btn-stop" onclick="post('stop')">EMERGENCY STOP</button>
-            <p class="stop-disclaimer">Immediately halts arm motion and opens the claw. Does not replace a physical hardware E-stop.</p>
-        </section>
+        <div class="pendant-footer">
+          <p class="meta-line">Claw Gripper: <strong id="clawState">OPEN</strong></p>
+          <button type="button" class="btn btn-sm" id="kbdToggleBtn" aria-pressed="false">Keyboard Jog: Off</button>
+        </div>
+        <p class="kbd-hint" id="kbdHint">
+          Arm Keyboard Jog to use <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows (XY),
+          <kbd>Q</kbd>/<kbd>E</kbd> (Z), and <kbd>Space</kbd> (E-stop).
+        </p>
+      </section>
 
-        <!-- Dobot Position, Jog & Claw -->
-        <section class="panel-card">
-            <div class="card-header-row">
-                <h2 class="card-title">Dobot Position (mm)</h2>
-                <div class="step-group" role="group" aria-label="Jog step size">
-                    <button type="button" class="step-btn" data-step="1" onclick="setStepSize(1, this)">1 mm</button>
-                    <button type="button" class="step-btn active" data-step="10" onclick="setStepSize(10, this)">10 mm</button>
-                    <button type="button" class="step-btn" data-step="25" onclick="setStepSize(25, this)">25 mm</button>
-                </div>
+      <!-- Move to Position -->
+      <section class="panel-card" aria-labelledby="moveHeading">
+        <div class="card-header-row">
+          <h2 id="moveHeading" class="card-title">Move to Position</h2>
+          <button type="button" class="btn btn-xs" id="fillCurrentBtn">Fill current pose</button>
+        </div>
+        <form id="moveForm" novalidate>
+          <div class="xyzr-grid">
+            <div>
+              <label for="tx" class="input-label">X (100–320)</label>
+              <input id="tx" name="x" type="number" class="input-field" value="240" min="100" max="320" step="0.5" required>
             </div>
-
-            <div class="stat-grid-4">
-                <div class="stat-box"><b id="px" class="stat-value">–</b><span class="stat-label">X</span></div>
-                <div class="stat-box"><b id="py" class="stat-value">–</b><span class="stat-label">Y</span></div>
-                <div class="stat-box"><b id="pz" class="stat-value">–</b><span class="stat-label">Z</span></div>
-                <div class="stat-box"><b id="pr" class="stat-value">–</b><span class="stat-label">R</span></div>
+            <div>
+              <label for="ty" class="input-label">Y (-220–220)</label>
+              <input id="ty" name="y" type="number" class="input-field" value="0" min="-220" max="220" step="0.5" required>
             </div>
-
-            <h3 class="card-sub-title">Jog (<span id="stepLabel">10</span> mm steps)</h3>
-            <div class="jog-grid">
-                <button type="button" class="btn" onclick="jogStep(0, 0, 1)">Up (+Z)</button>
-                <button type="button" class="btn" onclick="jogStep(1, 0, 0)">Forward (+X)</button>
-                <button type="button" class="btn" onclick="jogStep(0, 0, -1)">Down (-Z)</button>
-                <button type="button" class="btn" onclick="jogStep(0, 1, 0)">Left (+Y)</button>
-                <button type="button" class="btn btn-primary" onclick="post('home')">Home</button>
-                <button type="button" class="btn" onclick="jogStep(0, -1, 0)">Right (-Y)</button>
-                <span></span>
-                <button type="button" class="btn" onclick="jogStep(-1, 0, 0)">Back (-X)</button>
-                <span></span>
+            <div>
+              <label for="tz" class="input-label">Z (-60–180)</label>
+              <input id="tz" name="z" type="number" class="input-field" value="145" min="-60" max="180" step="0.5" required>
             </div>
-
-            <div class="button-row">
-                <button type="button" class="btn" onclick="post('claw', { closed: true })">Close claw</button>
-                <button type="button" class="btn" onclick="post('claw', { closed: false })">Open claw</button>
+            <div>
+              <label for="tr" class="input-label">R (opt.)</label>
+              <input id="tr" name="r" type="number" class="input-field" placeholder="Keep" min="-90" max="90" step="1">
             </div>
+          </div>
+          <p id="moveFormErr" class="field-error" aria-live="polite"></p>
+          <div class="button-row">
+            <button type="submit" class="btn btn-primary" id="moveSubmitBtn" data-motion-control>Move to Coordinates</button>
+          </div>
+        </form>
+      </section>
+    </div>
 
-            <p class="meta-line">Claw Gripper: <span id="clawState">OPEN</span></p>
-        </section>
+    <!-- Right Column: 2D Workspace Map + Saved Poses + Collapsible Camera -->
+    <div class="console-column">
+      <section class="panel-card" aria-labelledby="mapHeading">
+        <div class="card-header-row">
+          <h2 id="mapHeading" class="card-title">2D Workspace Map (Top-Down XY + Z)</h2>
+          <span class="meta-line" id="mapCoordBadge">X 240 · Y 0 · Z 145</span>
+        </div>
 
-        <!-- Move to Position -->
-        <section class="panel-card">
-            <h2 class="card-title">Move to Position</h2>
-            <div class="xyz-grid">
-                <div>
-                    <label for="tx" class="input-label">X (mm)</label>
-                    <input id="tx" type="number" class="input-field" value="200">
-                </div>
-                <div>
-                    <label for="ty" class="input-label">Y (mm)</label>
-                    <input id="ty" type="number" class="input-field" value="0">
-                </div>
-                <div>
-                    <label for="tz" class="input-label">Z (mm)</label>
-                    <input id="tz" type="number" class="input-field" value="50">
-                </div>
+        <div class="workspace-map-wrap">
+          <svg
+            id="workspaceSvg"
+            class="workspace-svg"
+            viewBox="0 0 360 190"
+            role="img"
+            aria-label="Top-down Dobot workspace showing pickup zone, sorting bins, and current arm coordinates"
+          >
+            <!-- Reachable workspace box: X 100..320 -> x 52..282, Y 220..-220 -> y 16..174 -->
+            <rect x="52" y="16" width="230" height="158" rx="6" fill="#16161D" stroke="#3A3A41" stroke-dasharray="5 4" />
+            <!-- Center axis lines -->
+            <line x1="52" y1="95" x2="282" y2="95" stroke="#252530" stroke-width="1" />
+            <!-- Conveyor Pickup ROI: X 200..260 -> 156.5..219.3, Y 40..-40 -> 80.6..109.4 -->
+            <rect x="156.5" y="80.6" width="62.8" height="28.8" rx="3" fill="rgba(245, 139, 36, 0.14)" stroke="#F58B24" stroke-dasharray="3 2" />
+            <text x="188" y="75" fill="#F58B24" font-size="9" text-anchor="middle" font-family="monospace">PICKUP ROI</text>
+
+            <!-- Robot Base -->
+            <circle cx="22" cy="95" r="9" fill="#2A2A31" stroke="#52525B" stroke-width="1.5" />
+            <text x="22" y="116" fill="#8C8C98" font-size="9" text-anchor="middle" font-family="monospace">BASE</text>
+
+            <!-- Saved Pose Markers (updated dynamically from status.poses) -->
+            <g id="mapPoseHome">
+              <rect x="194" y="91" width="8" height="8" rx="1.5" fill="#2A2A31" stroke="#FFFFFF" stroke-width="1.2" />
+              <text x="198" y="87" fill="#B4B4BE" font-size="8" text-anchor="middle" font-family="monospace">H</text>
+            </g>
+            <g id="mapPoseSmall">
+              <circle cx="136" cy="142" r="7" fill="rgba(245, 139, 36, 0.25)" stroke="#F58B24" stroke-width="1.3" />
+              <text x="136" y="145" fill="#FFFFFF" font-size="8" text-anchor="middle" font-family="monospace">S</text>
+            </g>
+            <g id="mapPoseMedium">
+              <circle cx="183" cy="142" r="7" fill="rgba(76, 195, 102, 0.25)" stroke="#4CC366" stroke-width="1.3" />
+              <text x="183" y="145" fill="#FFFFFF" font-size="8" text-anchor="middle" font-family="monospace">M</text>
+            </g>
+            <g id="mapPoseLarge">
+              <circle cx="230" cy="142" r="7" fill="rgba(96, 165, 250, 0.25)" stroke="#60A5FA" stroke-width="1.3" />
+              <text x="230" y="145" fill="#FFFFFF" font-size="8" text-anchor="middle" font-family="monospace">L</text>
+            </g>
+
+            <!-- Live Arm Link & Crosshair -->
+            <line id="mapArmLink" x1="22" y1="95" x2="198" y2="95" stroke="#93C5FD" stroke-width="1.8" stroke-dasharray="3 3" />
+            <circle id="mapArmDot" cx="198" cy="95" r="5.5" fill="#60A5FA" stroke="#FFFFFF" stroke-width="1.6" />
+
+            <!-- Axis labels -->
+            <text x="167" y="186" fill="#8C8C98" font-size="9" text-anchor="middle" font-family="monospace">X: 100 → 320 mm</text>
+            <text x="46" y="24" fill="#8C8C98" font-size="8" text-anchor="end" font-family="monospace">+Y</text>
+            <text x="46" y="172" fill="#8C8C98" font-size="8" text-anchor="end" font-family="monospace">-Y</text>
+
+            <!-- Vertical Z Gauge: Z -60..180 mapped onto y=166..22 (height 144) -->
+            <rect x="312" y="22" width="16" height="144" rx="4" fill="#2A2A31" stroke="#3A3A41" />
+            <rect id="mapZBar" x="314" y="43" width="12" height="121" rx="3" fill="#F58B24" />
+            <text x="320" y="15" fill="#8C8C98" font-size="9" text-anchor="middle" font-family="monospace">Z</text>
+            <text id="mapZText" x="320" y="182" fill="#FFFFFF" font-size="9" text-anchor="middle" font-family="monospace">145</text>
+          </svg>
+        </div>
+
+        <div class="workspace-legend" aria-hidden="true">
+          <span class="legend-item"><span class="legend-swatch swatch-arm"></span>Live Arm</span>
+          <span class="legend-item"><span class="legend-swatch swatch-small"></span>ROI / Small</span>
+          <span class="legend-item"><span class="legend-swatch swatch-medium"></span>Medium</span>
+          <span class="legend-item"><span class="legend-swatch swatch-large"></span>Large</span>
+        </div>
+      </section>
+
+      <!-- Saved Poses & Teach -->
+      <section class="panel-card" aria-labelledby="posesHeading">
+        <div class="card-header-row">
+          <h2 id="posesHeading" class="card-title">Saved Poses &amp; Teach</h2>
+          <span class="meta-line">Persists to <code>sorter_config.json</code></span>
+        </div>
+
+        <div class="poses-grid">
+          <article class="pose-card">
+            <div class="pose-card-head">
+              <span class="pose-name">Home</span>
+              <span id="pose-home" class="pose-coords">240, 0, 145, R0</span>
             </div>
-
-            <div class="button-row">
-                <button type="button" class="btn btn-primary" onclick="post('move', { x: +tx.value, y: +ty.value, z: +tz.value })">Move</button>
+            <div class="pose-actions">
+              <button type="button" class="btn btn-xs" data-go-pose="home" data-motion-control>Go</button>
+              <button type="button" class="btn btn-xs btn-primary" data-teach-pose="home">Save Here</button>
             </div>
-            <p id="err" class="error-text" role="alert"></p>
-        </section>
+          </article>
 
-        <!-- Activity Log -->
-        <section class="panel-card full-width">
-            <h2 class="card-title">Wireless & Manual Activity Log</h2>
-            <ul id="log" class="activity-log"></ul>
-        </section>
+          <article class="pose-card">
+            <div class="pose-card-head">
+              <span class="pose-name small">Small Bin</span>
+              <span id="pose-small" class="pose-coords">180, -130, 55, R0</span>
+            </div>
+            <div class="pose-actions">
+              <button type="button" class="btn btn-xs" data-go-pose="small" data-motion-control>Go</button>
+              <button type="button" class="btn btn-xs btn-primary" data-teach-pose="small">Save Here</button>
+            </div>
+          </article>
 
-    </main>
+          <article class="pose-card">
+            <div class="pose-card-head">
+              <span class="pose-name medium">Medium Bin</span>
+              <span id="pose-medium" class="pose-coords">225, -130, 55, R0</span>
+            </div>
+            <div class="pose-actions">
+              <button type="button" class="btn btn-xs" data-go-pose="medium" data-motion-control>Go</button>
+              <button type="button" class="btn btn-xs btn-primary" data-teach-pose="medium">Save Here</button>
+            </div>
+          </article>
 
-    <script>
-        const $ = id => document.getElementById(id);
-        const toLogin = () => {
-            sessionStorage.removeItem('agrobotics_auth');
-            localStorage.removeItem('agrobotics_auth');
-            window.location.replace('login.html');
-        };
-        const backToAdmin = () => { location.href = 'admin.html'; };
+          <article class="pose-card">
+            <div class="pose-card-head">
+              <span class="pose-name large">Large Bin</span>
+              <span id="pose-large" class="pose-coords">270, -130, 55, R0</span>
+            </div>
+            <div class="pose-actions">
+              <button type="button" class="btn btn-xs" data-go-pose="large" data-motion-control>Go</button>
+              <button type="button" class="btn btn-xs btn-primary" data-teach-pose="large">Save Here</button>
+            </div>
+          </article>
+        </div>
+      </section>
 
-        let jogStepMm = 10;
-        let demoMode = false;
-        let simState = {
-            mode: 'manual',
-            sim: true,
-            clawClosed: false,
-            pos: { x: 200, y: 0, z: 50, r: 0 },
-            log: ['[Ready] Manual Dobot control page loaded. Auto sorting paused.']
-        };
+      <!-- Collapsible Live Camera Preview -->
+      <details id="cameraDrawer" class="camera-drawer">
+        <summary>Live Camera Preview</summary>
+        <div class="camera-drawer-body">
+          <div class="camera-viewport">
+            <img
+              id="manualCamFeed"
+              class="camera-stream"
+              alt="Live conveyor camera preview for manual alignment"
+              width="800"
+              height="450"
+            >
+          </div>
+          <p class="field-hint">
+            Camera stream connects only while this drawer is open to save bandwidth during side-by-side DobotLab use.
+          </p>
+        </div>
+      </details>
+    </div>
 
-        function addSimLog(msg) {
-            const time = new Date().toLocaleTimeString();
-            simState.log.unshift(`[${time}] ${msg}`);
-            simState.log = simState.log.slice(0, 30);
-        }
+    <!-- Activity Log -->
+    <section class="panel-card full-width" aria-labelledby="logHeading">
+      <h2 id="logHeading" class="card-title">Wireless &amp; Manual Activity Log</h2>
+      <ul id="log" class="activity-log"></ul>
+      <p id="err" class="error-text" role="alert"></p>
+    </section>
+  </main>
 
-        function setStepSize(mm, btnEl) {
-            jogStepMm = mm;
-            $('stepLabel').textContent = mm;
-            document.querySelectorAll('.step-btn').forEach(b => b.classList.remove('active'));
-            if (btnEl) btnEl.classList.add('active');
-        }
-
-        function jogStep(sx, sy, sz) {
-            post('jog', { dx: sx * jogStepMm, dy: sy * jogStepMm, dz: sz * jogStepMm });
-        }
-
-        function toggleDemoMode() {
-            demoMode = !demoMode;
-            $('simToggleBtn').textContent = `Demo Mode: ${demoMode ? 'On' : 'Off'}`;
-            $('err').textContent = '';
-            addSimLog(demoMode ? 'Demo Mode enabled (local manual control simulation).' : 'Demo Mode disabled (polling /api/status).');
-            refresh();
-        }
-
-        function handleSimCommand(path, body) {
-            if (path === 'stop') {
-                simState.clawClosed = false;
-                addSimLog('STOP command sent -> Arm motion halted, claw OPEN.');
-            } else if (path === 'jog') {
-                simState.pos.x += body.dx || 0;
-                simState.pos.y += body.dy || 0;
-                simState.pos.z += body.dz || 0;
-                addSimLog(`Manual jog X:${body.dx}, Y:${body.dy}, Z:${body.dz} mm.`);
-            } else if (path === 'home') {
-                simState.pos = { x: 200, y: 0, z: 50, r: 0 };
-                addSimLog('Dobot moved to Home position (200, 0, 50, 0).');
-            } else if (path === 'claw') {
-                simState.clawClosed = Boolean(body.closed);
-                addSimLog(`Manual claw ${simState.clawClosed ? 'CLOSED' : 'OPEN'}.`);
-            } else if (path === 'move') {
-                simState.pos.x = Number(body.x);
-                simState.pos.y = Number(body.y);
-                simState.pos.z = Number(body.z);
-                addSimLog(`Manual move to (${simState.pos.x}, ${simState.pos.y}, ${simState.pos.z}) mm.`);
-            }
-        }
-
-        async function post(path, body = {}) {
-            $('err').textContent = '';
-            if (demoMode) {
-                handleSimCommand(path, body);
-                refresh();
-                return;
-            }
-            try {
-                const r = await fetch('/api/' + path, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body)
-                });
-                if (r.status === 401) { toLogin(); return; }
-                if (!r.ok) {
-                    const e = await r.json();
-                    $('err').textContent = e.detail || 'Command failed';
-                }
-            } catch (e) {
-                $('err').textContent = 'Cannot reach the arm computer over the wireless link. Enable Demo Mode to test locally.';
-            }
-            refresh();
-        }
-
-        function renderState(s) {
-            const m = $('mode');
-            m.textContent = 'Manual';
-            m.className = 'pill manual';
-            $('sim').hidden = !s.sim;
-
-            const isClosed = Boolean(s.clawClosed ?? s.claw);
-            $('clawState').textContent = isClosed ? 'CLOSED' : 'OPEN';
-
-            for (const k of 'xyzr') $('p' + k).textContent = s.pos[k];
-            $('log').innerHTML = s.log.map(l => '<li>' + String(l).replace(/</g, '&lt;') + '</li>').join('');
-        }
-
-        async function refresh() {
-            if (demoMode) {
-                renderState(simState);
-                return;
-            }
-
-            try {
-                const res = await fetch('/api/status', { credentials: 'same-origin' });
-                if (res.status === 401) { toLogin(); return; }
-                const s = await res.json();
-                renderState(s);
-            } catch (e) {
-                const m = $('mode');
-                m.textContent = 'Link lost';
-                m.className = 'pill off';
-            }
-        }
-
-        async function logout() {
-            try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
-            toLogin();
-        }
-
-        setInterval(refresh, 1000);
-        refresh();
-    </script>
-
+  <script type="module" src="/js/control.js"></script>
 </body>
 </html>
-

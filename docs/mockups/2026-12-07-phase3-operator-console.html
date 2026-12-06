@@ -1,0 +1,220 @@
+<h2>Phase 3 Layout: Admin Dashboard &amp; Manual Control</h2>
+<p class="subtitle">Pick the layout that best fits how you run the web app alongside DobotLab Desktop (both include upgrades 1–4: split XY/Z + wrist R + keyboard toggle, 2D workspace map, Saved Poses Go/Teach, and collapsible camera).</p>
+
+<div class="cards">
+  <div class="card" data-choice="option-a-console" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding:14px;background:#121216;color:#f5f5f7;font-family:system-ui,sans-serif;font-size:12px;">
+      <!-- Top Bar -->
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;margin-bottom:8px;gap:6px;flex-wrap:wrap;">
+        <div style="font-weight:700;"><span style="color:#F58B24;">Agro</span>Botics <span style="color:#A0A0A8;font-weight:500;">/ Manual Control</span></div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <span style="padding:2px 8px;border-radius:999px;background:rgba(46,160,67,0.16);border:1px solid #2EA043;color:#4CC366;font-size:10px;font-weight:600;">Bridge: Live</span>
+          <span style="padding:2px 8px;border-radius:999px;background:rgba(245,139,36,0.16);border:1px solid #F58B24;color:#F58B24;font-size:10px;font-weight:600;">Sim</span>
+          <span style="padding:2px 8px;border-radius:999px;background:rgba(96,165,250,0.16);border:1px solid #60A5FA;color:#93C5FD;font-size:10px;font-weight:600;">Manual • Idle</span>
+        </div>
+      </div>
+      <!-- E-Stop -->
+      <div style="background:#DA3633;color:#fff;text-align:center;font-weight:700;padding:8px;border-radius:8px;letter-spacing:0.8px;margin-bottom:10px;">EMERGENCY STOP</div>
+      <!-- Two Column Control Grid -->
+      <div style="display:grid;grid-template-columns:1.05fr 1fr;gap:10px;">
+        <!-- Left: DRO + Split XY/Z + R + Claw -->
+        <div style="background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;padding:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-size:11px;color:#A0A0A8;text-transform:uppercase;">Position &amp; Jog</strong>
+            <span style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:2px 6px;font-size:10px;color:#F58B24;font-weight:600;">1 | <u>10</u> | 25 mm</span>
+          </div>
+          <!-- DRO + limit bars -->
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:10px;text-align:center;">
+            <div style="background:#2A2A31;padding:5px 3px;border-radius:6px;"><div style="font-weight:700;">240</div><div style="font-size:9px;color:#A0A0A8;">X</div><div style="height:3px;background:#3A3A41;border-radius:2px;margin-top:3px;"><div style="width:64%;height:100%;background:#4CC366;border-radius:2px;"></div></div></div>
+            <div style="background:#2A2A31;padding:5px 3px;border-radius:6px;"><div style="font-weight:700;">0</div><div style="font-size:9px;color:#A0A0A8;">Y</div><div style="height:3px;background:#3A3A41;border-radius:2px;margin-top:3px;"><div style="width:50%;height:100%;background:#4CC366;border-radius:2px;"></div></div></div>
+            <div style="background:#2A2A31;padding:5px 3px;border-radius:6px;"><div style="font-weight:700;">145</div><div style="font-size:9px;color:#A0A0A8;">Z</div><div style="height:3px;background:#3A3A41;border-radius:2px;margin-top:3px;"><div style="width:85%;height:100%;background:#F58B24;border-radius:2px;"></div></div></div>
+            <div style="background:#2A2A31;padding:5px 3px;border-radius:6px;"><div style="font-weight:700;">0°</div><div style="font-size:9px;color:#A0A0A8;">R</div><div style="height:3px;background:#3A3A41;border-radius:2px;margin-top:3px;"><div style="width:50%;height:100%;background:#60A5FA;border-radius:2px;"></div></div></div>
+          </div>
+          <!-- Split XY + Z -->
+          <div style="display:grid;grid-template-columns:3fr 1fr;gap:8px;align-items:stretch;margin-bottom:8px;">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;">
+              <div></div>
+              <div style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:7px 2px;text-align:center;font-weight:600;">+X</div>
+              <div></div>
+              <div style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:7px 2px;text-align:center;font-weight:600;">+Y</div>
+              <div style="background:#F58B24;color:#121216;border-radius:6px;padding:7px 2px;text-align:center;font-weight:700;">Home</div>
+              <div style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:7px 2px;text-align:center;font-weight:600;">-Y</div>
+              <div></div>
+              <div style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:7px 2px;text-align:center;font-weight:600;">-X</div>
+              <div></div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;border-left:1px solid #3A3A41;padding-left:8px;">
+              <div style="flex:1;background:#2A2A31;border:1px solid #60A5FA;color:#93C5FD;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:700;">+Z</div>
+              <div style="flex:1;background:#2A2A31;border:1px solid #60A5FA;color:#93C5FD;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:700;">-Z</div>
+            </div>
+          </div>
+          <!-- Wrist R + Claw + Keyboard toggle -->
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;font-size:10px;">
+            <div style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:5px;text-align:center;">-R 15°</div>
+            <div style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:5px;text-align:center;">+R 15°</div>
+            <div style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:5px;text-align:center;">Close</div>
+            <div style="background:#2A2A31;border:1px solid #3A3A41;border-radius:6px;padding:5px;text-align:center;">Open</div>
+          </div>
+          <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#A0A0A8;">
+            <span>Claw: <strong style="color:#fff;">OPEN</strong></span>
+            <span style="padding:2px 7px;border-radius:6px;background:#2A2A31;border:1px solid #3A3A41;color:#fff;">Keyboard: Off</span>
+          </div>
+        </div>
+
+        <!-- Right: 2D SVG Workspace Map + Saved Poses -->
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;padding:10px;">
+            <strong style="font-size:11px;color:#A0A0A8;text-transform:uppercase;display:block;margin-bottom:6px;">Workspace Map (Top-Down XY + Z)</strong>
+            <svg viewBox="0 0 240 104" style="width:100%;height:auto;background:#0D0D10;border:1px solid #3A3A41;border-radius:6px;display:block;">
+              <!-- Reachable area -->
+              <rect x="28" y="10" width="160" height="84" rx="4" fill="#18181f" stroke="#3A3A41" stroke-dasharray="4 3"/>
+              <!-- Belt ROI -->
+              <rect x="92" y="34" width="48" height="36" fill="rgba(245,139,36,0.12)" stroke="#F58B24" stroke-dasharray="3 2"/>
+              <text x="116" y="55" fill="#F58B24" font-size="8" text-anchor="middle">ROI</text>
+              <!-- Bins -->
+              <circle cx="84" cy="80" r="6" fill="rgba(245,139,36,0.25)" stroke="#F58B24"/><text x="84" y="83" fill="#fff" font-size="7" text-anchor="middle">S</text>
+              <circle cx="116" cy="80" r="6" fill="rgba(76,195,102,0.25)" stroke="#4CC366"/><text x="116" y="83" fill="#fff" font-size="7" text-anchor="middle">M</text>
+              <circle cx="148" cy="80" r="6" fill="rgba(96,165,250,0.25)" stroke="#60A5FA"/><text x="148" y="83" fill="#fff" font-size="7" text-anchor="middle">L</text>
+              <!-- Base & Live Arm Dot -->
+              <circle cx="14" cy="52" r="5" fill="#3A3A41"/><text x="14" y="66" fill="#A0A0A8" font-size="7" text-anchor="middle">Base</text>
+              <line x1="14" y1="52" x2="124" y2="50" stroke="#93C5FD" stroke-width="1.5" stroke-dasharray="2 2"/>
+              <circle cx="124" cy="50" r="4.5" fill="#60A5FA" stroke="#fff" stroke-width="1.2"/>
+              <!-- Z Gauge -->
+              <rect x="206" y="12" width="12" height="80" rx="3" fill="#2A2A31"/>
+              <rect x="206" y="24" width="12" height="68" rx="3" fill="#F58B24"/>
+              <text x="212" y="101" fill="#A0A0A8" font-size="7" text-anchor="middle">Z</text>
+            </svg>
+          </div>
+          <div style="background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;padding:10px;">
+            <strong style="font-size:11px;color:#A0A0A8;text-transform:uppercase;display:block;margin-bottom:6px;">Saved Poses (Go / Teach)</strong>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;font-size:10px;">
+              <div style="background:#2A2A31;padding:6px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;"><span><strong>Home</strong></span><span>Go · Save</span></div>
+              <div style="background:#2A2A31;padding:6px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;"><span style="color:#F58B24;"><strong>Small</strong></span><span>Go · Save</span></div>
+              <div style="background:#2A2A31;padding:6px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;"><span style="color:#4CC366;"><strong>Medium</strong></span><span>Go · Save</span></div>
+              <div style="background:#2A2A31;padding:6px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;"><span style="color:#60A5FA;"><strong>Large</strong></span><span>Go · Save</span></div>
+            </div>
+          </div>
+          <div style="background:#1A1A20;border:1px dashed #3A3A41;border-radius:8px;padding:7px 10px;font-size:10px;color:#A0A0A8;">▸ Live Camera Preview (expandable) · Move to XYZR form below</div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>Option A — Two-Column Operator Console (Recommended)</h3>
+      <p>Side-by-side jog controls (left) and 2D workspace map + Saved Poses (right). Everything fits above the fold on a full laptop screen; stacks cleanly on mobile.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="option-b-pendant" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding:14px;background:#121216;color:#f5f5f7;font-family:system-ui,sans-serif;font-size:12px;">
+      <!-- Sticky Top Pendant Bar -->
+      <div style="background:#1A1A20;border:1px solid #DA3633;border-radius:8px;padding:8px 10px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+          <div style="font-weight:700;"><span style="color:#F58B24;">Agro</span>Botics Pendant</div>
+          <span style="padding:2px 8px;border-radius:999px;background:rgba(46,160,67,0.16);border:1px solid #2EA043;color:#4CC366;font-size:10px;font-weight:600;">Bridge: Live</span>
+          <span style="background:#DA3633;color:#fff;font-weight:700;padding:4px 10px;border-radius:6px;font-size:11px;">E-STOP</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center;font-size:11px;background:#121216;padding:5px;border-radius:6px;">
+          <span>X <strong>240</strong></span><span>Y <strong>0</strong></span><span>Z <strong>145</strong></span><span>R <strong>0°</strong></span>
+        </div>
+      </div>
+      <!-- Compact Map + Split Jog Stacked -->
+      <div style="background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;padding:10px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:10px;">
+          <strong style="color:#A0A0A8;text-transform:uppercase;">Jog + Live Map</strong>
+          <span>Step: <strong style="color:#F58B24;">10mm</strong> · Keys: Off</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:8px;align-items:center;">
+          <div style="display:grid;grid-template-columns:3fr 1fr;gap:5px;">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:3px;font-size:10px;">
+              <div></div><div style="background:#2A2A31;padding:6px 2px;border-radius:5px;text-align:center;">+X</div><div></div>
+              <div style="background:#2A2A31;padding:6px 2px;border-radius:5px;text-align:center;">+Y</div>
+              <div style="background:#F58B24;color:#121216;padding:6px 2px;border-radius:5px;text-align:center;font-weight:700;">H</div>
+              <div style="background:#2A2A31;padding:6px 2px;border-radius:5px;text-align:center;">-Y</div>
+              <div></div><div style="background:#2A2A31;padding:6px 2px;border-radius:5px;text-align:center;">-X</div><div></div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:3px;font-size:10px;">
+              <div style="flex:1;background:#2A2A31;border:1px solid #60A5FA;color:#93C5FD;border-radius:5px;display:flex;align-items:center;justify-content:center;">+Z</div>
+              <div style="flex:1;background:#2A2A31;border:1px solid #60A5FA;color:#93C5FD;border-radius:5px;display:flex;align-items:center;justify-content:center;">-Z</div>
+            </div>
+          </div>
+          <svg viewBox="0 0 180 86" style="width:100%;height:auto;background:#0D0D10;border:1px solid #3A3A41;border-radius:6px;display:block;">
+            <rect x="20" y="8" width="140" height="70" rx="4" fill="#18181f" stroke="#3A3A41" stroke-dasharray="3 3"/>
+            <rect x="74" y="28" width="38" height="28" fill="rgba(245,139,36,0.12)" stroke="#F58B24"/>
+            <circle cx="68" cy="66" r="5" fill="#F58B24"/><circle cx="94" cy="66" r="5" fill="#4CC366"/><circle cx="120" cy="66" r="5" fill="#60A5FA"/>
+            <circle cx="98" cy="42" r="4" fill="#60A5FA" stroke="#fff"/>
+          </svg>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:6px;font-size:10px;text-align:center;">
+          <div style="background:#2A2A31;padding:5px;border-radius:5px;">-R</div>
+          <div style="background:#2A2A31;padding:5px;border-radius:5px;">+R</div>
+          <div style="background:#2A2A31;padding:5px;border-radius:5px;">Close</div>
+          <div style="background:#2A2A31;padding:5px;border-radius:5px;">Open</div>
+        </div>
+      </div>
+      <!-- Compact Pose Bar + Drawers -->
+      <div style="background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:10px;">
+        <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <span><strong>Poses:</strong> Home · Small · Med · Large</span>
+          <span style="color:#F58B24;font-weight:600;">[Go] [Teach Here]</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:10px;color:#A0A0A8;">
+        <div style="background:#1A1A20;border:1px dashed #3A3A41;border-radius:6px;padding:6px 8px;">▸ Exact Move (XYZR)</div>
+        <div style="background:#1A1A20;border:1px dashed #3A3A41;border-radius:6px;padding:6px 8px;">▸ Live Camera Feed</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>Option B — Compact Split-Screen Pendant</h3>
+      <p>Designed for snapping the browser to half the monitor next to DobotLab: sticky top E-Stop + live DRO bar, compact Jog + Map card, and collapsible drawers for Move &amp; Camera.</p>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Admin Dashboard Updates (Included in Both)</h3>
+  <div class="mockup">
+    <div class="mockup-header">admin.html — Camera Vision + Source Switcher + Bridge Pill</div>
+    <div class="mockup-body" style="background:#121216;color:#f5f5f7;font-family:system-ui,sans-serif;font-size:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+        <div><strong><span style="color:#F58B24;">Agro</span>Botics</strong> <span style="color:#A0A0A8;">/ Admin Control</span></div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;font-size:10px;">
+          <span style="padding:2px 8px;border-radius:999px;background:rgba(46,160,67,0.16);border:1px solid #2EA043;color:#4CC366;font-weight:600;">Bridge: Live</span>
+          <span style="padding:2px 8px;border-radius:999px;background:rgba(245,139,36,0.16);border:1px solid #F58B24;color:#F58B24;font-weight:600;">Sim</span>
+          <span style="padding:2px 8px;border-radius:999px;background:#2A2A31;border:1px solid #3A3A41;color:#fff;">Auto / Idle</span>
+          <span style="padding:2px 8px;border-radius:6px;background:rgba(96,165,250,0.18);border:1px solid #60A5FA;color:#93C5FD;font-weight:600;">Manual Control →</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:10px;">
+        <div style="background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;padding:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
+            <strong>Vision Camera</strong>
+            <div style="display:flex;gap:5px;font-size:10px;">
+              <span style="background:#2A2A31;border:1px solid #3A3A41;border-radius:5px;padding:3px 7px;">Source: synthetic ▾</span>
+              <span style="background:#2A2A31;border:1px solid #3A3A41;border-radius:5px;padding:3px 7px;">Apply</span>
+              <span style="background:#2A2A31;border:1px solid #3A3A41;border-radius:5px;padding:3px 7px;">Boxes: On</span>
+              <span style="background:#2A2A31;border:1px solid #3A3A41;border-radius:5px;padding:3px 7px;">Calibrate ROI</span>
+            </div>
+          </div>
+          <div style="height:82px;background:#0D0D10;border:1px solid #3A3A41;border-radius:6px;display:flex;align-items:center;justify-content:space-between;padding:8px 12px;font-size:10px;color:#A0A0A8;">
+            <span>● CAM • SYNTHETIC</span>
+            <span style="border:1px dashed #F58B24;color:#F58B24;padding:10px 18px;border-radius:4px;">PICKUP ROI</span>
+            <span>800×450 • 1.35 px/mm</span>
+          </div>
+        </div>
+        <div style="background:#1A1A20;border:1px solid #3A3A41;border-radius:8px;padding:10px;display:flex;flex-direction:column;justify-content:space-between;">
+          <strong>Autonomous Sorting</strong>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0;text-align:center;font-size:11px;">
+            <div style="background:#F58B24;color:#121216;font-weight:700;padding:6px;border-radius:6px;">Start</div>
+            <div style="background:#2A2A31;border:1px solid #3A3A41;padding:6px;border-radius:6px;">Pause</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;text-align:center;font-size:11px;">
+            <div style="background:#2A2A31;padding:5px;border-radius:5px;"><strong style="color:#F58B24;">S: 4</strong></div>
+            <div style="background:#2A2A31;padding:5px;border-radius:5px;"><strong style="color:#4CC366;">M: 7</strong></div>
+            <div style="background:#2A2A31;padding:5px;border-radius:5px;"><strong style="color:#60A5FA;">L: 3</strong></div>
+          </div>
+          <div style="margin-top:6px;font-size:10px;color:#A0A0A8;">Reset counts → native &lt;dialog&gt; confirm</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
