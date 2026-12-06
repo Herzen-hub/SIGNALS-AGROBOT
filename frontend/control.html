@@ -74,22 +74,22 @@
         </dl>
 
         <div class="jog-sub-header">
-          <h3 class="card-sub-title">Planar XY &amp; Vertical Z (<span id="stepLabel">Hold to glide</span>)</h3>
+          <h3 class="card-sub-title">Arm Jog (<span id="stepLabel">Hold to glide</span>)</h3>
           <div class="step-group" role="group" aria-label="Jog coordinate frame">
-            <button type="button" class="step-btn" data-jog-frame="cartesian" aria-pressed="true">Cartesian</button>
-            <button type="button" class="step-btn" data-jog-frame="joint" aria-pressed="false">Joint</button>
+            <button type="button" class="step-btn" data-jog-frame="joint" aria-pressed="true">Arm (Joint)</button>
+            <button type="button" class="step-btn" data-jog-frame="cartesian" aria-pressed="false">Linear (XYZ)</button>
           </div>
         </div>
         <div class="jog-split">
           <div class="xy-cross" role="group" aria-label="XY planar jog">
             <span></span>
-            <button type="button" class="btn btn-holdable" data-axis="x+" data-jog="1,0,0" data-motion-control>Forward (+X)</button>
+            <button type="button" class="btn btn-holdable" data-axis="x+" data-jog="1,0,0" data-motion-control>Extend (J2+)</button>
             <span></span>
-            <button type="button" class="btn btn-holdable" data-axis="y+" data-jog="0,1,0" data-motion-control>Left (+Y)</button>
+            <button type="button" class="btn btn-holdable" data-axis="y+" data-jog="0,1,0" data-motion-control>Rotate Left (J1+)</button>
             <button type="button" class="btn btn-primary" id="homeBtn" data-motion-control>Home</button>
-            <button type="button" class="btn btn-holdable" data-axis="y-" data-jog="0,-1,0" data-motion-control>Right (-Y)</button>
+            <button type="button" class="btn btn-holdable" data-axis="y-" data-jog="0,-1,0" data-motion-control>Rotate Right (J1-)</button>
             <span></span>
-            <button type="button" class="btn btn-holdable" data-axis="x-" data-jog="-1,0,0" data-motion-control>Back (-X)</button>
+            <button type="button" class="btn btn-holdable" data-axis="x-" data-jog="-1,0,0" data-motion-control>Retract (J2-)</button>
             <span></span>
           </div>
 
@@ -124,8 +124,8 @@
           <button type="button" class="btn btn-sm" id="kbdToggleBtn" aria-pressed="false">Keyboard Jog: Off</button>
         </div>
         <p class="kbd-hint" id="kbdHint">
-          Cartesian (MOVL) or Joint (J1–J4) hold-to-jog; Base Left/Right sweeps J1 ±135° around the base.
-          Press and hold in <strong>Hold</strong> mode (or arm Keyboard Jog for <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows, <kbd>Q</kbd>/<kbd>E</kbd>, <kbd>Space</kbd> E-stop).
+          <strong>Arm (Joint)</strong> rotates base J1 left/right at constant reach (no auto-contracting/extending) and extends/retracts J2; switch to <strong>Linear (XYZ)</strong> for straight-line grid moves.
+          Hold in <strong>Hold</strong> mode (or arm Keyboard Jog for <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows, <kbd>Q</kbd>/<kbd>E</kbd>, <kbd>Space</kbd> E-stop).
         </p>
       </section>
 

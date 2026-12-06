@@ -78,6 +78,7 @@ def test_html_pages_follow_modern_structure_and_safety_boundaries() -> None:
     assert 'data-axis="x+" ' in pages["control"] or 'data-axis="x+"' in pages["control"]
     assert 'data-axis="j1+"' in pages["control"]
     assert 'data-axis="j1-"' in pages["control"]
+    assert 'data-jog-frame="joint" aria-pressed="true"' in pages["control"]
     assert 'id="speedSlider"' in pages["control"]
     assert 'id="mapOuterArc"' in pages["control"]
     assert 'id="mapInnerArc"' in pages["control"]
