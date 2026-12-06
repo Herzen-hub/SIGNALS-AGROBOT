@@ -1,0 +1,68 @@
+{
+  "arm_model": "magician_lite",
+  "home_pose": {
+    "x": 240.0,
+    "y": 0.0,
+    "z": 145.0,
+    "r": 0.0
+  },
+  "workspace_bounds": {
+    "x_min": 100.0,
+    "x_max": 320.0,
+    "y_min": -220.0,
+    "y_max": 220.0,
+    "z_min": -60.0,
+    "z_max": 180.0,
+    "r_min": -90.0,
+    "r_max": 90.0
+  },
+  "safe_z": 110.0,
+  "pick_z": 35.0,
+  "drop_z": 55.0,
+  "bins": {
+    "small": {
+      "x": 180.0,
+      "y": -130.0,
+      "z": 55.0,
+      "r": 0.0
+    },
+    "medium": {
+      "x": 225.0,
+      "y": -130.0,
+      "z": 55.0,
+      "r": 0.0
+    },
+    "large": {
+      "x": 270.0,
+      "y": -130.0,
+      "z": 55.0,
+      "r": 0.0
+    }
+  },
+  "thresholds": {
+    "small_max_mm": 95.0,
+    "med_max_mm": 115.0
+  },
+  "vision": {
+    "camera_source": "synthetic",
+    "frame_width": 800,
+    "frame_height": 450,
+    "fps": 15,
+    "roi": {
+      "x": 0.3,
+      "y": 0.24,
+      "w": 0.4,
+      "h": 0.52
+    },
+    "px_per_mm": 1.35,
+    "pickup_world_x_range": [
+      200.0,
+      260.0
+    ],
+    "pickup_world_y_range": [
+      -40.0,
+      40.0
+    ],
+    "stable_frames_required": 3
+  }
+}
