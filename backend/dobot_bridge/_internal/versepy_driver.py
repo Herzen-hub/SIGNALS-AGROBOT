@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import threading
 import time
@@ -23,17 +24,19 @@ class _PendingCommand:
     payload: dict[str, object]
     done: threading.Event = field(default_factory=threading.Event)
     error: str | None = None
+    aborted: bool = False
+    ack_pose: ArmPose | None = None
 
 
 class VersePyBridgeDriver:
-    """Queues arm commands for DobotLab's VersePy loop and tracks live telemetry."""
+    """Queues arm commands for DobotLab's bridge loop with out-of-band heartbeat/E-stop."""
 
     def __init__(
         self,
         home_pose: ArmPose,
         bounds: WorkspaceBounds,
-        heartbeat_timeout_s: float = 5.0,
-        command_timeout_s: float = 15.0,
+        heartbeat_timeout_s: float = 6.0,
+        command_timeout_s: float = 20.0,
     ) -> None:
         self._home_pose = home_pose
         self._bounds = bounds
@@ -46,21 +49,90 @@ class VersePyBridgeDriver:
         self._pending: dict[str, _PendingCommand] = {}
         self._last_heartbeat: float | None = None
 
+        self._active_cmd_id: str | None = None
+        self._active_cmd_name: str | None = None
+        self._active_cmd_started: float | None = None
+
+        self._estop_seq = 0
+        self._estop_acked_seq = 0
+        self._estop_pending = False
+        self._closed = False
+
         self._pose = home_pose
         self._claw_closed = False
         self._conveyor_running = False
+        self._state_callbacks: list[Callable[[], None]] = []
+
+    def add_state_callback(self, callback: Callable[[], None]) -> None:
+        """Register a listener invoked whenever bridge telemetry or liveness changes."""
+        with self._cond:
+            self._state_callbacks.append(callback)
+
+    def _notify_callbacks(self) -> None:
+        with self._cond:
+            callbacks = list(self._state_callbacks)
+        for cb in callbacks:
+            try:
+                cb()
+            except Exception:
+                pass
+
+    def set_home_pose(self, pose: ArmPose) -> None:
+        """Update the configured Home pose after validating workspace bounds."""
+        self._bounds.validate(pose)
+        with self._cond:
+            self._home_pose = pose
+        self._notify_callbacks()
 
     def _is_connected_locked(self) -> bool:
         if self._last_heartbeat is None:
             return False
-        return (time.monotonic() - self._last_heartbeat) <= self._heartbeat_timeout_s
+        now = time.monotonic()
+        if (now - self._last_heartbeat) <= self._heartbeat_timeout_s:
+            return True
+        if (
+            self._active_cmd_id is not None
+            and self._active_cmd_started is not None
+            and (now - self._active_cmd_started) <= self._command_timeout_s
+        ):
+            return True
+        return False
+
+    def _apply_telemetry_locked(
+        self,
+        pose: dict[str, float] | None,
+        claw_closed: bool | None,
+        conveyor_running: bool | None,
+    ) -> bool:
+        changed = False
+        if pose is not None:
+            new_pose = ArmPose(
+                x=float(pose.get("x", self._pose.x)),
+                y=float(pose.get("y", self._pose.y)),
+                z=float(pose.get("z", self._pose.z)),
+                r=float(pose.get("r", self._pose.r)),
+            )
+            if new_pose != self._pose:
+                self._pose = new_pose
+                changed = True
+        if claw_closed is not None:
+            flag = bool(claw_closed)
+            if flag != self._claw_closed:
+                self._claw_closed = flag
+                changed = True
+        if conveyor_running is not None:
+            flag = bool(conveyor_running)
+            if flag != self._conveyor_running:
+                self._conveyor_running = flag
+                changed = True
+        return changed
 
     def _dispatch_command(
         self,
         payload: dict[str, object],
         abort_event: threading.Event | None = None,
         wait_for_ack: bool = True,
-    ) -> None:
+    ) -> ArmPose | None:
         cmd_id = uuid.uuid4().hex[:12]
         full_payload = {"id": cmd_id, **payload}
         pending = _PendingCommand(cmd_id=cmd_id, payload=full_payload)
@@ -68,25 +140,35 @@ class VersePyBridgeDriver:
         with self._cond:
             if not self._is_connected_locked():
                 raise BridgeDisconnectedError(
-                    "DobotLab Virtual Simulation is not connected. Open simulation/Mango sorting arm.versepy in DobotLab and click Run program."
+                    "DobotLab Virtual Simulation is not connected. Import simulation/mango_sorting_arm.py in DobotLab and click Run program."
                 )
             self._queue.append(pending)
             self._pending[cmd_id] = pending
             self._cond.notify_all()
 
         if not wait_for_ack:
-            return
+            return None
 
         deadline = time.monotonic() + self._command_timeout_s
         while not pending.done.is_set():
             if abort_event is not None and abort_event.is_set():
                 with self._cond:
                     self._pending.pop(cmd_id, None)
+                    if self._active_cmd_id == cmd_id:
+                        self._active_cmd_id = None
+                        self._active_cmd_name = None
+                        self._active_cmd_started = None
+                self._notify_callbacks()
                 raise MotionAbortedError("Motion aborted by emergency stop.")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 with self._cond:
                     self._pending.pop(cmd_id, None)
+                    if self._active_cmd_id == cmd_id:
+                        self._active_cmd_id = None
+                        self._active_cmd_name = None
+                        self._active_cmd_started = None
+                self._notify_callbacks()
                 raise TimeoutError(
                     f"Timed out waiting for DobotLab to execute command '{payload.get('cmd')}'."
                 )
@@ -94,21 +176,94 @@ class VersePyBridgeDriver:
 
         with self._cond:
             self._pending.pop(cmd_id, None)
+        if pending.aborted or (abort_event is not None and abort_event.is_set()):
+            raise MotionAbortedError("Motion aborted by emergency stop.")
         if pending.error:
             raise RuntimeError(f"DobotLab command error: {pending.error}")
+        return pending.ack_pose
+
+    def record_heartbeat(
+        self,
+        pose: dict[str, float] | None = None,
+        claw_closed: bool | None = None,
+        conveyor_running: bool | None = None,
+        ack_estop_seq: int | None = None,
+        wait_s: float = 0.0,
+    ) -> dict[str, object]:
+        """Keep the bridge alive during long moves and deliver out-of-band E-stop flags."""
+        changed = False
+        with self._cond:
+            was_connected = self._is_connected_locked()
+            self._last_heartbeat = time.monotonic()
+            if not was_connected:
+                changed = True
+            if self._apply_telemetry_locked(pose, claw_closed, conveyor_running):
+                changed = True
+            if ack_estop_seq is not None:
+                seq_val = int(ack_estop_seq)
+                if seq_val >= self._estop_seq:
+                    self._estop_acked_seq = max(self._estop_acked_seq, seq_val)
+                    if self._estop_pending:
+                        self._estop_pending = False
+                        changed = True
+            should_wait = wait_s > 0.0 and not self._estop_pending and not self._closed
+
+        if changed:
+            self._notify_callbacks()
+
+        if should_wait:
+            deadline = time.monotonic() + float(wait_s)
+            with self._cond:
+                while not self._estop_pending and not self._closed:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self._cond.wait(timeout=remaining)
+                self._last_heartbeat = time.monotonic()
+
+        with self._cond:
+            return {
+                "ok": True,
+                "bridgeConnected": True,
+                "estopPending": self._estop_pending,
+                "estopSeq": self._estop_seq,
+                "busy": self._active_cmd_id is not None,
+                "activeCommand": self._active_cmd_name,
+            }
 
     def poll_next_command(self, timeout_s: float = 0.5) -> dict[str, object] | None:
-        """Called by DobotLab VersePy script to fetch the next queued command."""
+        """Called by DobotLab bridge script to long-poll the next queued command."""
         deadline = time.monotonic() + max(0.0, float(timeout_s))
+        notify = False
+        result: dict[str, object] | None = None
+
         with self._cond:
+            was_connected = self._is_connected_locked()
             self._last_heartbeat = time.monotonic()
-            while not self._queue:
+            if not was_connected:
+                notify = True
+
+            while not self._queue and not self._closed:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    return None
+                    self._last_heartbeat = time.monotonic()
+                    break
                 self._cond.wait(timeout=remaining)
-            item = self._queue.popleft()
-            return dict(item.payload)
+
+            if self._queue:
+                item = self._queue.popleft()
+                self._last_heartbeat = time.monotonic()
+                cmd_name = str(item.payload.get("cmd", ""))
+                if cmd_name != "stop":
+                    self._active_cmd_id = item.cmd_id
+                    self._active_cmd_name = cmd_name
+                    self._active_cmd_started = self._last_heartbeat
+                    notify = True
+                result = dict(item.payload)
+
+        if notify:
+            self._notify_callbacks()
+        return result
 
     def report_state(
         self,
@@ -116,50 +271,72 @@ class VersePyBridgeDriver:
         claw_closed: bool | None = None,
         conveyor_running: bool | None = None,
         ack_cmd_id: str | None = None,
+        ack_estop_seq: int | None = None,
         error: str | None = None,
     ) -> ArmState:
-        """Called by DobotLab VersePy script to report pose updates and command acks."""
+        """Called by DobotLab bridge script to report pose updates and command acks."""
+        notify = False
         with self._cond:
+            was_connected = self._is_connected_locked()
             self._last_heartbeat = time.monotonic()
-            if pose is not None:
-                self._pose = ArmPose(
-                    x=float(pose.get("x", self._pose.x)),
-                    y=float(pose.get("y", self._pose.y)),
-                    z=float(pose.get("z", self._pose.z)),
-                    r=float(pose.get("r", self._pose.r)),
-                )
-            if claw_closed is not None:
-                self._claw_closed = bool(claw_closed)
-            if conveyor_running is not None:
-                self._conveyor_running = bool(conveyor_running)
+            if not was_connected:
+                notify = True
 
-            if ack_cmd_id and ack_cmd_id in self._pending:
-                pending = self._pending[ack_cmd_id]
-                pending.error = error
-                pending.done.set()
+            if self._apply_telemetry_locked(pose, claw_closed, conveyor_running):
+                notify = True
 
-            return ArmState(
+            if ack_estop_seq is not None:
+                seq_val = int(ack_estop_seq)
+                if seq_val >= self._estop_seq:
+                    self._estop_acked_seq = max(self._estop_acked_seq, seq_val)
+                    self._estop_pending = False
+                    notify = True
+
+            if ack_cmd_id:
+                if ack_cmd_id == self._active_cmd_id:
+                    self._active_cmd_id = None
+                    self._active_cmd_name = None
+                    self._active_cmd_started = None
+                    notify = True
+                if ack_cmd_id in self._pending:
+                    pending = self._pending[ack_cmd_id]
+                    if pose is not None:
+                        pending.ack_pose = self._pose
+                    pending.error = error
+                    pending.done.set()
+
+            state = ArmState(
                 pose=self._pose,
                 claw_closed=self._claw_closed,
                 conveyor_running=self._conveyor_running,
                 sim=True,
                 bridge_connected=True,
                 driver_name="versepy",
+                busy=self._active_cmd_id is not None,
+                active_command=self._active_cmd_name,
             )
 
+        if notify:
+            self._notify_callbacks()
+        return state
+
     def home(self, abort_event: threading.Event) -> None:
-        self._dispatch_command(
+        with self._cond:
+            hp = self._home_pose
+        ack_pose = self._dispatch_command(
             {
                 "cmd": "home",
-                "x": self._home_pose.x,
-                "y": self._home_pose.y,
-                "z": self._home_pose.z,
-                "r": self._home_pose.r,
+                "x": hp.x,
+                "y": hp.y,
+                "z": hp.z,
+                "r": hp.r,
             },
             abort_event=abort_event,
         )
-        with self._cond:
-            self._pose = self._home_pose
+        if ack_pose is None:
+            with self._cond:
+                self._pose = hp
+        self._notify_callbacks()
 
     def move(
         self,
@@ -178,7 +355,7 @@ class VersePyBridgeDriver:
             r=current_r if r is None else float(r),
         )
         self._bounds.validate(target)
-        self._dispatch_command(
+        ack_pose = self._dispatch_command(
             {
                 "cmd": "move",
                 "ptp_mode": 0,
@@ -189,8 +366,10 @@ class VersePyBridgeDriver:
             },
             abort_event=abort_event,
         )
-        with self._cond:
-            self._pose = target
+        if ack_pose is None:
+            with self._cond:
+                self._pose = target
+        self._notify_callbacks()
 
     def jog(
         self,
@@ -208,7 +387,7 @@ class VersePyBridgeDriver:
             r=cur.r,
         )
         self._bounds.validate(target)
-        self._dispatch_command(
+        ack_pose = self._dispatch_command(
             {
                 "cmd": "move",
                 "ptp_mode": 1,
@@ -219,14 +398,17 @@ class VersePyBridgeDriver:
             },
             abort_event=abort_event,
         )
-        with self._cond:
-            self._pose = target
+        if ack_pose is None:
+            with self._cond:
+                self._pose = target
+        self._notify_callbacks()
 
     def set_claw(self, closed: bool) -> None:
         flag = bool(closed)
         self._dispatch_command({"cmd": "claw", "closed": flag})
         with self._cond:
             self._claw_closed = flag
+        self._notify_callbacks()
 
     def set_conveyor(self, running: bool) -> None:
         flag = bool(running)
@@ -239,20 +421,36 @@ class VersePyBridgeDriver:
         )
         with self._cond:
             self._conveyor_running = flag
+        self._notify_callbacks()
 
     def stop(self) -> None:
         with self._cond:
+            was_connected = self._is_connected_locked()
             self._queue.clear()
             for pending in self._pending.values():
+                pending.aborted = True
                 pending.error = "Emergency stop triggered"
                 pending.done.set()
+            self._active_cmd_id = None
+            self._active_cmd_name = None
+            self._active_cmd_started = None
             self._conveyor_running = False
             self._claw_closed = False
-            if self._is_connected_locked():
+            if was_connected:
+                self._estop_seq += 1
+                self._estop_pending = True
                 cmd_id = uuid.uuid4().hex[:12]
-                urgent = _PendingCommand(cmd_id=cmd_id, payload={"id": cmd_id, "cmd": "stop"})
+                urgent = _PendingCommand(
+                    cmd_id=cmd_id,
+                    payload={
+                        "id": cmd_id,
+                        "cmd": "stop",
+                        "estopSeq": self._estop_seq,
+                    },
+                )
                 self._queue.appendleft(urgent)
                 self._cond.notify_all()
+        self._notify_callbacks()
 
     def get_state(self) -> ArmState:
         with self._cond:
@@ -263,7 +461,12 @@ class VersePyBridgeDriver:
                 sim=True,
                 bridge_connected=self._is_connected_locked(),
                 driver_name="versepy",
+                busy=self._active_cmd_id is not None,
+                active_command=self._active_cmd_name,
             )
 
     def close(self) -> None:
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
         self.stop()

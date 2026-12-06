@@ -1,10 +1,12 @@
-"""Typed configuration loader for config/sorter_config.json."""
+"""Typed configuration loader and atomic saver for config/sorter_config.json."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
+import uuid
 
 from backend.dobot_bridge import ArmPose, WorkspaceBounds
 from backend.vision import RoiSpec, VisionConfig
@@ -24,6 +26,11 @@ class SorterConfig:
     small_max_mm: float
     med_max_mm: float
     vision: VisionConfig
+    source_path: Path | None = None
+
+
+def _default_config_path() -> Path:
+    return Path(__file__).resolve().parents[3] / "config" / "sorter_config.json"
 
 
 def _pose_from_dict(raw: dict[str, object]) -> ArmPose:
@@ -37,11 +44,7 @@ def _pose_from_dict(raw: dict[str, object]) -> ArmPose:
 
 def load_config(path: str | Path | None = None) -> SorterConfig:
     """Load sorter configuration from JSON, defaulting to config/sorter_config.json."""
-    target = (
-        Path(path)
-        if path is not None
-        else Path(__file__).resolve().parents[3] / "config" / "sorter_config.json"
-    )
+    target = Path(path) if path is not None else _default_config_path()
     raw = json.loads(target.read_text(encoding="utf-8"))
 
     wb = raw["workspace_bounds"]
@@ -107,4 +110,67 @@ def load_config(path: str | Path | None = None) -> SorterConfig:
         small_max_mm=small_max,
         med_max_mm=med_max,
         vision=vision_cfg,
+        source_path=target,
     )
+
+
+def save_config(config: SorterConfig, path: str | Path | None = None) -> Path:
+    """Persist sorter configuration atomically to JSON."""
+    target = (
+        Path(path)
+        if path is not None
+        else (config.source_path if config.source_path is not None else _default_config_path())
+    )
+    wb = config.workspace_bounds
+    v = config.vision
+    payload = {
+        "arm_model": config.arm_model,
+        "home_pose": config.home_pose.to_dict(),
+        "workspace_bounds": {
+            "x_min": wb.x_min,
+            "x_max": wb.x_max,
+            "y_min": wb.y_min,
+            "y_max": wb.y_max,
+            "z_min": wb.z_min,
+            "z_max": wb.z_max,
+            "r_min": wb.r_min,
+            "r_max": wb.r_max,
+        },
+        "safe_z": config.safe_z,
+        "pick_z": config.pick_z,
+        "drop_z": config.drop_z,
+        "bins": {
+            key: config.bins[key].to_dict() for key in ("small", "medium", "large")
+        },
+        "thresholds": {
+            "small_max_mm": config.small_max_mm,
+            "med_max_mm": config.med_max_mm,
+        },
+        "vision": {
+            "camera_source": v.camera_source,
+            "frame_width": v.frame_width,
+            "frame_height": v.frame_height,
+            "fps": v.fps,
+            "roi": {
+                "x": v.roi.x,
+                "y": v.roi.y,
+                "w": v.roi.w,
+                "h": v.roi.h,
+            },
+            "px_per_mm": v.px_per_mm,
+            "pickup_world_x_range": [
+                v.pickup_world_x_range[0],
+                v.pickup_world_x_range[1],
+            ],
+            "pickup_world_y_range": [
+                v.pickup_world_y_range[0],
+                v.pickup_world_y_range[1],
+            ],
+            "stable_frames_required": v.stable_frames_required,
+        },
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.parent / f".{target.name}.{uuid.uuid4().hex[:8]}.tmp"
+    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, target)
+    return target

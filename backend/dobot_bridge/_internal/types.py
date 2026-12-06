@@ -20,6 +20,10 @@ class MotionAbortedError(RuntimeError):
     """Raised when an in-flight motion is interrupted by an emergency stop."""
 
 
+class ArmBusyError(RuntimeError):
+    """Raised when a manual command arrives while another command is already executing."""
+
+
 @dataclass(frozen=True)
 class ArmPose:
     """Cartesian pose + end-effector rotation in millimeters and degrees."""
@@ -85,10 +89,14 @@ class ArmState:
     sim: bool
     bridge_connected: bool
     driver_name: str
+    busy: bool = False
+    active_command: str | None = None
 
 
 class ArmDriver(Protocol):
     """Unified interface for simulated and live Dobot drivers."""
+
+    def set_home_pose(self, pose: ArmPose) -> None: ...
 
     def home(self, abort_event: threading.Event) -> None: ...
 

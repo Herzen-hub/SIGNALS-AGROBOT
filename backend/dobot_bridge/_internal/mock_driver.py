@@ -26,40 +26,55 @@ class MockSimDriver:
         self._pose = home_pose
         self._claw_closed = False
         self._conveyor_running = False
+        self._active_command: str | None = None
 
-    def _interpolate_to(self, target: ArmPose, abort_event: threading.Event) -> None:
+    def set_home_pose(self, pose: ArmPose) -> None:
+        self._bounds.validate(pose)
+        with self._lock:
+            self._home_pose = pose
+
+    def _interpolate_to(
+        self, target: ArmPose, abort_event: threading.Event, command_name: str
+    ) -> None:
         self._bounds.validate(target)
         if abort_event.is_set():
             raise MotionAbortedError("Motion aborted by emergency stop.")
 
         with self._lock:
             start = self._pose
+            self._active_command = command_name
 
-        if self._move_duration_s <= 0.0:
-            with self._lock:
+        try:
+            if self._move_duration_s <= 0.0:
+                with self._lock:
+                    if abort_event.is_set():
+                        raise MotionAbortedError("Motion aborted by emergency stop.")
+                    self._pose = target
+                return
+
+            steps = max(2, int(self._move_duration_s / 0.015))
+            step_sleep = self._move_duration_s / steps
+            for idx in range(1, steps + 1):
                 if abort_event.is_set():
                     raise MotionAbortedError("Motion aborted by emergency stop.")
-                self._pose = target
-            return
-
-        steps = max(2, int(self._move_duration_s / 0.015))
-        step_sleep = self._move_duration_s / steps
-        for idx in range(1, steps + 1):
-            if abort_event.is_set():
-                raise MotionAbortedError("Motion aborted by emergency stop.")
-            frac = idx / steps
-            interp = ArmPose(
-                x=start.x + (target.x - start.x) * frac,
-                y=start.y + (target.y - start.y) * frac,
-                z=start.z + (target.z - start.z) * frac,
-                r=start.r + (target.r - start.r) * frac,
-            )
+                frac = idx / steps
+                interp = ArmPose(
+                    x=start.x + (target.x - start.x) * frac,
+                    y=start.y + (target.y - start.y) * frac,
+                    z=start.z + (target.z - start.z) * frac,
+                    r=start.r + (target.r - start.r) * frac,
+                )
+                with self._lock:
+                    self._pose = interp
+                time.sleep(step_sleep)
+        finally:
             with self._lock:
-                self._pose = interp
-            time.sleep(step_sleep)
+                self._active_command = None
 
     def home(self, abort_event: threading.Event) -> None:
-        self._interpolate_to(self._home_pose, abort_event)
+        with self._lock:
+            target = self._home_pose
+        self._interpolate_to(target, abort_event, "home")
 
     def move(
         self,
@@ -77,7 +92,7 @@ class MockSimDriver:
             z=float(z),
             r=current_r if r is None else float(r),
         )
-        self._interpolate_to(target, abort_event)
+        self._interpolate_to(target, abort_event, "move")
 
     def jog(
         self,
@@ -94,7 +109,7 @@ class MockSimDriver:
             z=cur.z + float(dz),
             r=cur.r,
         )
-        self._interpolate_to(target, abort_event)
+        self._interpolate_to(target, abort_event, "jog")
 
     def set_claw(self, closed: bool) -> None:
         with self._lock:
@@ -118,6 +133,8 @@ class MockSimDriver:
                 sim=True,
                 bridge_connected=False,
                 driver_name="mock",
+                busy=self._active_command is not None,
+                active_command=self._active_command,
             )
 
     def close(self) -> None:
