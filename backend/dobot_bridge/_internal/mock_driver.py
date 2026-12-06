@@ -27,6 +27,7 @@ class MockSimDriver:
         self._pose = home_pose
         self._claw_closed = False
         self._conveyor_running = False
+        self._speed_ratio = 100
         self._active_command: str | None = None
         self._jog_axis: str = "idle"
         self._jog_stop_event = threading.Event()
@@ -36,6 +37,13 @@ class MockSimDriver:
         self._bounds.validate(pose)
         with self._lock:
             self._home_pose = pose
+
+    def set_speed(self, speed_ratio: int) -> None:
+        ratio = int(speed_ratio)
+        if not (10 <= ratio <= 100):
+            raise ValueError("Speed ratio must be an integer between 10 and 100.")
+        with self._lock:
+            self._speed_ratio = ratio
 
     def _interpolate_to(
         self, target: ArmPose, abort_event: threading.Event, command_name: str
@@ -127,13 +135,18 @@ class MockSimDriver:
                 self._active_command = None
 
     def _jog_hold_loop(self, axis: str) -> None:
-        dt = 0.04
-        linear_step = 60.0 * dt
-        rot_step = 45.0 * dt
+        dt = 0.025
         while not self._jog_stop_event.is_set():
             with self._lock:
+                scale = self._speed_ratio / 100.0
+                linear_step = 120.0 * scale * dt
+                rot_step = 90.0 * scale * dt
                 cur = self._pose
                 b = self._bounds
+                if b.axis_block_reason(cur, axis) is not None:
+                    self._jog_axis = "idle"
+                    self._active_command = None
+                    break
                 nx, ny, nz, nr = cur.x, cur.y, cur.z, cur.r
                 if axis == "x+":
                     nx = min(b.x_max, cur.x + linear_step)
@@ -152,6 +165,12 @@ class MockSimDriver:
                 elif axis == "r-":
                     nr = max(b.r_min, cur.r - rot_step)
                 nxt = ArmPose(nx, ny, nz, nr)
+                try:
+                    b.validate(nxt)
+                except WorkspaceError:
+                    self._jog_axis = "idle"
+                    self._active_command = None
+                    break
                 self._pose = nxt
                 if nxt == cur:
                     self._jog_axis = "idle"
@@ -170,18 +189,9 @@ class MockSimDriver:
         with self._lock:
             if self._jog_axis == normalized and self._jog_thread and self._jog_thread.is_alive():
                 return
-            p, b = self._pose, self._bounds
-            if (
-                (normalized == "x+" and p.x >= b.x_max)
-                or (normalized == "x-" and p.x <= b.x_min)
-                or (normalized == "y+" and p.y >= b.y_max)
-                or (normalized == "y-" and p.y <= b.y_min)
-                or (normalized == "z+" and p.z >= b.z_max)
-                or (normalized == "z-" and p.z <= b.z_min)
-                or (normalized == "r+" and p.r >= b.r_max)
-                or (normalized == "r-" and p.r <= b.r_min)
-            ):
-                raise WorkspaceError(f"Axis '{normalized}' is already at its workspace bound.")
+            reason = self._bounds.axis_block_reason(self._pose, normalized)
+            if reason is not None:
+                raise WorkspaceError(reason)
         self._stop_jog_hold_thread()
         self._jog_stop_event.clear()
         with self._lock:
@@ -220,6 +230,7 @@ class MockSimDriver:
                 driver_name="mock",
                 busy=self._active_command is not None,
                 active_command=self._active_command,
+                speed_ratio=self._speed_ratio,
             )
 
     def close(self) -> None:

@@ -67,6 +67,10 @@ class JogHoldRequest(BaseModel):
     isJoint: bool = False
 
 
+class SpeedRequest(BaseModel):
+    ratio: int
+
+
 class MoveRequest(BaseModel):
     x: float
     y: float
@@ -232,30 +236,36 @@ def create_app(
         target = "/admin.html" if _current_user(request) else "/login.html"
         return RedirectResponse(url=target, status_code=302)
 
+    _NO_CACHE_HEADERS = {"Cache-Control": "no-cache"}
+
     @app.get("/login.html")
     def login_page() -> FileResponse:
-        return FileResponse(FRONTEND_DIR / "login.html")
+        return FileResponse(FRONTEND_DIR / "login.html", headers=_NO_CACHE_HEADERS)
 
     @app.get("/admin.html")
     def admin_page(request: Request) -> Response:
         if not _current_user(request):
             return RedirectResponse(url="/login.html", status_code=302)
-        return FileResponse(FRONTEND_DIR / "admin.html")
+        return FileResponse(FRONTEND_DIR / "admin.html", headers=_NO_CACHE_HEADERS)
 
     @app.get("/control.html")
     def control_page(request: Request) -> Response:
         if not _current_user(request):
             return RedirectResponse(url="/login.html", status_code=302)
-        return FileResponse(FRONTEND_DIR / "control.html")
+        return FileResponse(FRONTEND_DIR / "control.html", headers=_NO_CACHE_HEADERS)
 
     def _serve_static_file(
-        base_dir: Path, filename: str, media_type: str | None = None
+        base_dir: Path,
+        filename: str,
+        media_type: str | None = None,
+        no_cache: bool = False,
     ) -> FileResponse:
         resolved = (base_dir / filename).resolve()
         root = base_dir.resolve()
         if root not in resolved.parents or not resolved.is_file():
             raise HTTPException(status_code=404, detail="Asset not found.")
-        return FileResponse(resolved, media_type=media_type)
+        headers = _NO_CACHE_HEADERS if no_cache else None
+        return FileResponse(resolved, media_type=media_type, headers=headers)
 
     @app.get("/assets/{filename:path}")
     def asset_file(filename: str) -> FileResponse:
@@ -264,12 +274,12 @@ def create_app(
     @app.get("/styles/{filename:path}")
     def style_file(filename: str) -> FileResponse:
         mt = "text/css; charset=utf-8" if filename.endswith(".css") else None
-        return _serve_static_file(STYLES_DIR, filename, media_type=mt)
+        return _serve_static_file(STYLES_DIR, filename, media_type=mt, no_cache=True)
 
     @app.get("/js/{filename:path}")
     def js_file(filename: str) -> FileResponse:
         mt = "text/javascript; charset=utf-8" if filename.endswith(".js") else None
-        return _serve_static_file(JS_DIR, filename, media_type=mt)
+        return _serve_static_file(JS_DIR, filename, media_type=mt, no_cache=True)
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:
@@ -440,6 +450,14 @@ def create_app(
         except Exception as exc:
             return _handle_control_error(exc)
 
+    @app.post("/api/speed")
+    def api_speed(body: SpeedRequest, _user: str = Depends(require_user)) -> Response:
+        try:
+            ratio = controller.set_speed(body.ratio)
+            return JSONResponse(status_code=200, content={"ok": True, "ratio": ratio})
+        except Exception as exc:
+            return _handle_control_error(exc)
+
     @app.post("/api/move")
     def api_move(body: MoveRequest, _user: str = Depends(require_user)) -> Response:
         try:
@@ -488,10 +506,19 @@ def create_app(
     @app.get("/api/bridge/next")
     async def api_bridge_next(
         timeout: float = Query(default=0.5, ge=0.0, le=15.0),
+        x: float | None = Query(default=None),
+        y: float | None = Query(default=None),
+        z: float | None = Query(default=None),
+        r: float | None = Query(default=None),
         _auth: None = Depends(require_bridge_access),
     ) -> dict[str, object]:
         if isinstance(resolved_driver, VersePyBridgeDriver):
-            cmd = await asyncio.to_thread(resolved_driver.poll_next_command, timeout)
+            pose = None
+            if x is not None and y is not None and z is not None:
+                pose = {"x": x, "y": y, "z": z}
+                if r is not None:
+                    pose["r"] = r
+            cmd = await asyncio.to_thread(resolved_driver.poll_next_command, timeout, pose)
             return {"command": cmd}
         return {"command": None}
 
