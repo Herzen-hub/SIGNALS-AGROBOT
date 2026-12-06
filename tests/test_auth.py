@@ -104,3 +104,26 @@ def test_login_html_has_no_hardcoded_credentials() -> None:
     html = Path("frontend/login.html").read_text(encoding="utf-8")
     assert "Dumango" not in html
     assert "STORAGE_KEY" not in html
+    assert 'id="setupBanner"' in html
+
+
+def test_health_reports_auth_configured_state(tmp_path: Path) -> None:
+    for raw_pw, expected in (
+        ("", False),
+        ("replace-with-strong-password", False),
+        ("real-operator-pass-99", True),
+    ):
+        cfg = AuthConfig(
+            admin_user="operator",
+            admin_password=raw_pw,
+            secret_key="test-secret-key-for-health-check",
+            users_file=str(tmp_path / f"users_{expected}_{len(raw_pw)}.json"),
+        )
+        driver = MockSimDriver(home_pose=_HOME, bounds=_BOUNDS, move_duration_s=0.0)
+        app = create_app(auth_config=cfg, driver=driver, start_vision=False)
+        with TestClient(app) as client:
+            resp = client.get("/api/health")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["ok"] is True
+            assert data["authConfigured"] is expected

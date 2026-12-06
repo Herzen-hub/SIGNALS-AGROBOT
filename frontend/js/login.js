@@ -18,8 +18,22 @@ const forgotBtn = document.getElementById('forgotBtn');
 const forgotDialog = document.getElementById('forgotDialog');
 const closeForgotBtn = document.getElementById('closeForgotBtn');
 const switchPrompt = document.getElementById('switchPrompt');
+const setupBanner = document.getElementById('setupBanner');
 
 let isRegisterMode = false;
+
+async function checkFirstRunSetup() {
+  if (!setupBanner) return;
+  try {
+    const res = await fetch('/api/health', { credentials: 'same-origin' });
+    if (!res.ok) return;
+    const data = await res.json();
+    setupBanner.hidden = data.authConfigured !== false;
+  } catch {
+    // Ignore transient connectivity errors on initial banner check.
+  }
+}
+checkFirstRunSetup();
 
 function setStatus(text, type = '') {
   statusMsg.textContent = text;

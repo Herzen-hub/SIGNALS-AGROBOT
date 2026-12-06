@@ -23,88 +23,46 @@ Install these on your Windows PC before running the app:
 
 ---
 
-## Part 1: One-Time Setup (About 3 Minutes)
+## Part 1: Quick Start (No Coding Required)
 
-You only need to do these three steps once on your computer.
-
-### Step 1: Download the project folder and open Terminal inside it
+### Step 1: Download and unzip the project
 1. On GitHub, click the green **`<> Code`** button and choose **Download ZIP**.
-2. Right-click the downloaded `.zip` file and choose **Extract All…** to unzip it somewhere easy to find (for example, your Desktop or Documents).
+2. Right-click the downloaded `.zip` file and choose **Extract All…** to unzip it somewhere easy to find (like your Desktop or Documents).
 3. Open the extracted **`SIGNALS-AGROBOT`** folder.
-4. Open a PowerShell terminal inside that folder:
-   - **Windows 11:** Right-click an empty spot inside the folder and click **Open in Terminal**.
-   - **Windows 10:** Click the folder address bar at the top, type `powershell`, and press **Enter**.
 
-### Step 2: Install the required Python packages
-Copy and paste the two lines below into the Terminal window, press **Enter**, and wait 1–2 minutes until the blinking cursor returns:
+### Step 2: Double-click `start.bat`
+Inside the `SIGNALS-AGROBOT` folder, **double-click `start.bat`** (`start` if file extensions are hidden).
 
-```powershell
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install --only-binary :all: fastapi "uvicorn[standard]" numpy opencv-python-headless python-dotenv websockets pytest httpx
-```
+- **On your very first run**, `start.bat` automatically:
+  1. Sets up a private Python environment and installs the required packages (takes 1–2 minutes).
+  2. Creates your personal `.env` settings file with a random security key and opens it in **Notepad**.
+  3. In Notepad, find `AGROBOT_ADMIN_PASSWORD=replace-with-strong-password`, replace `replace-with-strong-password` with any password you choose, press **Ctrl + S** to save, and close Notepad.
+     - *(Optional: if you want to preview the app **without DobotLab**, also change `DOBOT_DRIVER=versepy` to `DOBOT_DRIVER=mock` before saving.)*
+  4. Starts the AgroBotics server and **opens `http://127.0.0.1:8000` in your browser automatically**.
+- **On every run after that**, double-clicking `start.bat` skips setup and opens the web app in a couple of seconds.
+- **Leave the black `AgroBotics Mango Sorter` window open** while using the app (you can minimize it).
 
-*(What this installs: `fastapi`, `uvicorn[standard]`, `numpy`, `opencv-python-headless`, `python-dotenv`, `websockets`, `pytest`, and `httpx` inside a private `.venv` folder so nothing else on your PC is changed.)*
-
-### Step 3: Create your personal login file (`.env`)
-In the same Terminal window, run these two lines to create your settings file and open it in Notepad:
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
-```
-
-In Notepad, change these three lines to values you choose, then press **Ctrl + S** to save and close Notepad:
-
-```ini
-AGROBOT_SECRET_KEY=put-any-long-random-phrase-here-at-least-20-characters
-AGROBOT_ADMIN_USER=admin
-AGROBOT_ADMIN_PASSWORD=choose-your-own-password
-```
-
-- **Using DobotLab 3D Simulation?** Leave `DOBOT_DRIVER=versepy` as-is.
-- **Testing without DobotLab?** Change `DOBOT_DRIVER=versepy` to `DOBOT_DRIVER=mock`.
-- **Keep `.env` private:** Never share or upload your `.env` file.
+> **Tip — Open on your phone or tablet on the same Wi-Fi:**
+> Look at the `Open on Wi-Fi:` address printed at the top of the `start.bat` window (for example, `http://192.168.1.42:8000`) and type that into your phone's browser.
 
 ---
 
-## Part 2: Running the App with DobotLab (Every Time)
+## Part 2: Connecting the 3D Arm in DobotLab (Every Time)
 
-Follow these four steps in order each time you want to use AgroBotics.
+Once `start.bat` is running, connect the 3D robot arm in four clicks:
 
-### Step 1: Start DobotLink
-Open **DobotLink** from your Windows Start Menu if it is not already running. You should see the small DobotLink icon in the bottom-right Windows system tray (near the clock).
-
-### Step 2: Start the AgroBotics web server
-Open Terminal inside your `SIGNALS-AGROBOT` folder (same as Part 1, Step 1) and run:
-
-```powershell
-.venv\Scripts\python.exe -m backend.app
-```
-
-Wait a few seconds until you see:
-```text
-INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-```
-**Leave this Terminal window open** while you use the app (you can minimize it).
-
-### Step 3: Connect the 3D Arm in DobotLab Desktop
-1. Open **DobotLab Desktop** and launch **Virtual Simulation Lab** with the **Magician Lite** robot arm.
-2. In the 3D simulation panel, click the **Connect** (chain-link) icon next to the `Magician Lite` dropdown. Wait until the robot's coordinate numbers light up.
-3. Switch to the **Python Programming** editor tab in DobotLab.
-4. Click **Import** (or **File → Open**) and choose **`simulation/mango_sorting_arm.py`** from your `SIGNALS-AGROBOT` folder.
-5. Click **Run window** to open the bottom output console, then click **Run program**.
-6. Wait 1–2 seconds until the DobotLab console prints:
-   ```text
-   [AgroBotics] Bridge connected (keep-alive + 100% sim speed + 25Hz Hold-to-Jog active).
-   ```
-
-### Step 4: Open the Web App in your browser
-1. Open your browser and go to: **`http://127.0.0.1:8000`**
-2. Sign in using the `AGROBOT_ADMIN_USER` and `AGROBOT_ADMIN_PASSWORD` you saved in `.env`.
-3. Look at the top bar—you should see a green **`Bridge: Connected`** badge. You are ready to control the arm.
-
-> **Tip — Control from a phone or tablet on the same Wi-Fi:**
-> Open a second Terminal window, type `ipconfig`, and look for **IPv4 Address** (for example, `192.168.1.42`). On your phone's browser, open `http://192.168.1.42:8000`.
+1. **Start DobotLink:** Open **DobotLink** from the Windows Start Menu if it is not already running (look for the small DobotLink icon in the bottom-right taskbar near the clock).
+2. **Open DobotLab Desktop:** Launch **Virtual Simulation Lab** with the **Magician Lite** robot arm.
+3. **Connect the virtual arm:** Click the **Connect** (chain-link) icon next to the `Magician Lite` dropdown in the 3D panel until the coordinate numbers light up.
+4. **Run the bridge script:**
+   - Switch to the **Python Programming** tab in DobotLab.
+   - Click **Import** (or **File → Open**) and select **`simulation/mango_sorting_arm.py`** from your `SIGNALS-AGROBOT` folder.
+   - Open **Run window** and click **Run program**.
+   - Wait 1–2 seconds until the console prints:
+     ```text
+     [AgroBotics] Bridge connected (keep-alive + 100% sim speed + 25Hz Hold-to-Jog active).
+     ```
+5. **Sign in on the web app:** Go back to your browser (`http://127.0.0.1:8000`), sign in with your username (`admin` by default) and the password you saved in `.env`, and check that the top bar shows **`Bridge: Connected`**.
 
 ---
 
@@ -132,7 +90,7 @@ Click **Manual Control** from the top bar (or navigate directly to `http://127.0
 
 ### Stopping the App Cleanly
 1. Click **Stop** in DobotLab's Python editor.
-2. Go back to the AgroBotics Terminal window and press **`Ctrl + C`**, then close the window.
+2. Close the `AgroBotics Mango Sorter` window (or press **`Ctrl + C`** inside it).
 
 ---
 
@@ -142,7 +100,7 @@ Click **Manual Control** from the top bar (or navigate directly to `http://127.0
 | --- | --- |
 | `'python' is not recognized` in Terminal | Re-run the Python installer, choose **Modify** (or reinstall), and make sure **`Add python.exe to PATH`** is checked. Then open a brand-new Terminal window. |
 | **`Bridge: Offline`** badge in the web app | Check all three: (1) **DobotLink** is running in the system tray, (2) the **Connect** chain-link icon is active in DobotLab's 3D panel, and (3) **`simulation/mango_sorting_arm.py`** is running in DobotLab's Python editor. |
-| **`Invalid user or password`** on login | Make sure you created `.env` (not just `.env.example`), set a non-empty `AGROBOT_ADMIN_PASSWORD`, saved the file, and restarted the server (`Ctrl + C`, then run `.venv\Scripts\python.exe -m backend.app` again). |
+| **`First-time setup needed`** banner or **`Invalid user or password`** | Open `.env` in Notepad, set `AGROBOT_ADMIN_PASSWORD` to a real password (not `replace-with-strong-password`), save, and close/re-open `start.bat`. |
 | DobotLab shows a joint-limit popup or stops moving | Click **Home** or **EMERGENCY STOP** in the web app (this clears DobotLab alarms automatically). Keep targets inside the shaded ring on the 2D map (`Reach 145–310 mm`, `Z -60 to 150 mm`). |
 | Page does not show recent changes | Press **`Ctrl + Shift + R`** in your browser to force a fresh reload. |
 | Can't connect from a phone on Wi-Fi | Confirm both devices are on the same Wi-Fi network, and allow Python through Windows Defender Firewall when prompted. |
@@ -158,6 +116,15 @@ Click **Manual Control** from the top bar (or navigate directly to `http://127.0
 
 <details>
 <summary><strong>Technical Reference (For Developers &amp; Instructors)</strong></summary>
+
+### Manual PowerShell Setup (Without `start.bat`)
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install --only-binary :all: fastapi "uvicorn[standard]" numpy opencv-python-headless python-dotenv websockets pytest httpx
+Copy-Item .env.example .env
+.venv\Scripts\python.exe -m backend.app
+```
 
 ### Environment Variables (`.env`)
 
@@ -199,6 +166,7 @@ SIGNALS-AGROBOT/
 ├── .gitignore
 ├── AGENTS.md
 ├── README.md
+├── start.bat                             # One-click Windows setup & launcher (opens browser automatically)
 ├── config/
 │   └── sorter_config.json                # Home pose, Magician Lite workspace bounds, bins, thresholds, ROI
 ├── backend/
