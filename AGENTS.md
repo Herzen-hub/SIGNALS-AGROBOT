@@ -7,7 +7,7 @@ Agent guidelines for `Herzen-hub/SIGNALS-AGROBOT` (AgroBotics Dobot mango-sortin
 Hard rules. Flag it if a request would require breaking one.
 
 - **Confirm before external sends.** Pushing, deploying, posting to external APIs, sending email, or dispatching commands to live hardware outside simulation/demo mode requires explicit confirmation in the current request. Absent that, ask. Local edits are fine.
-- **No secrets in code or commits.** Never hardcode passwords, API keys, tokens, or connection strings. Flag any you find (note: `login.html` currently contains a hardcoded default account `{ Mango: 'Dumango' }`).
+- **No secrets in code or commits.** Never hardcode passwords, API keys, tokens, or connection strings. Flag any you find (note: `frontend/login.html` currently contains a hardcoded default account `{ Mango: 'Dumango' }`).
 - **Verify, don't fabricate.** Run or check changes first and show concrete evidence before claiming something works. Clearly distinguish verified live behavior from in-browser Demo Mode and assumptions.
 - **Respect hardware safety boundaries.** Keep software E-stop disclaimers accurate (software `/api/stop` never replaces a physical hardware E-stop) and never blur simulated state with real arm state.
 
@@ -25,5 +25,5 @@ Clear, concise, and actionable.
 
 ## Repository Context & Git Rules
 
-- **Current state:** Static frontend prototype (`login.html`, `admin.html`, `control.html`, `image.jpg`, `logo.jpg`) with in-browser Demo Mode, plus a blank DobotLab VersePy stub (`Mango sorting arm.versepy`). No backend server or working Dobot driver is implemented yet; the UI expects `/api/status`, `/api/video_feed`, and `/api/*` command endpoints.
+- **Current state:** Static frontend prototype (`frontend/login.html`, `frontend/admin.html`, `frontend/control.html`, `frontend/assets/image.jpg`, `frontend/assets/logo.jpg`) with in-browser Demo Mode, plus a blank DobotLab VersePy stub (`simulation/Mango sorting arm.versepy`). No backend server or working Dobot driver is implemented yet; the UI expects `/api/status`, `/api/video_feed`, and `/api/*` command endpoints.
 - **Branching & commits:** Never work directly on `main`. Branch first, commit at logical stops using Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`), confirm before any push, and omit AI co-author signatures.
