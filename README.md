@@ -9,8 +9,8 @@ AgroBotics is a FastAPI web application for controlling a simulated **Dobot Magi
 To run the web app and control the DobotLab Virtual Simulation, install the following on your Windows host:
 
 1. **Python 3.11+** (verified on Python 3.14.3) — runs the FastAPI backend, OpenCV pipeline, and test suite.
-2. **DobotLab Desktop** — runs the 3D **Virtual Simulation Lab** (`Magician Lite`, `sceneType: 5`) and allows the local Python bridge script (`simulation/mango_sorting_arm.py`) to communicate with the FastAPI server on `http://127.0.0.1:8000`.
-3. **DobotLink** — official Dobot background service listening on `ws://127.0.0.1:9090`, required by DobotLab Desktop to connect to virtual or physical arms.
+2. **[DobotLab Desktop](https://www.dobot.us/download-center/)** — runs the 3D **Virtual Simulation Lab** (`Magician Lite`, `sceneType: 5`) and allows the local Python bridge script (`simulation/mango_sorting_arm.py`) to communicate with the FastAPI server on `http://127.0.0.1:8000`.
+3. **[DobotLink](https://www.dobot.us/download-center/)** — official Dobot background service listening on `ws://127.0.0.1:9090`, required by DobotLab Desktop to connect to virtual or physical arms.
 4. **Modern Web Browser** — used on the host PC (`http://127.0.0.1:8000`) or any device on the same LAN (`http://<PC-LAN-IP>:8000`) to access the operator UI.
 
 > **Note:** If you only want to test the web app without DobotLab Desktop, set `DOBOT_DRIVER=mock` in `.env` to use the built-in workspace-bounded `MockSimDriver`.
