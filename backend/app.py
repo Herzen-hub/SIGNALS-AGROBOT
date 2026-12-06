@@ -28,7 +28,12 @@ from backend.dobot_bridge import (
     create_driver,
 )
 from backend.sorter import SorterConfig, SorterController, load_config
-from backend.vision import SyntheticConveyorSource, VisionPipeline
+from backend.vision import (
+    CameraSourceError,
+    SyntheticConveyorSource,
+    VisionPipeline,
+    create_camera_source,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = REPO_ROOT / "frontend"
@@ -87,11 +92,21 @@ class TeachPoseRequest(BaseModel):
     pose: dict[str, float] | None = None
 
 
+class CameraSourceRequest(BaseModel):
+    source: str
+    persist: bool = False
+
+
+class CalibrateCamRequest(BaseModel):
+    knownLengthMm: float = 100.0
+
+
 def create_app(
     config_path: str | Path | None = None,
     auth_config: AuthConfig | None = None,
     driver: ArmDriver | None = None,
     bridge_token: str | None = None,
+    camera_source: str | None = None,
     start_vision: bool = True,
 ) -> FastAPI:
     """Construct an isolated FastAPI application instance."""
@@ -119,12 +134,27 @@ def create_app(
         else bridge_token.strip()
     )
 
-    source = SyntheticConveyorSource(
-        width=sorter_cfg.vision.frame_width,
-        height=sorter_cfg.vision.frame_height,
-        roi=sorter_cfg.vision.roi,
-        px_per_mm=sorter_cfg.vision.px_per_mm,
+    desired_camera = (
+        camera_source
+        if camera_source is not None
+        else os.getenv("CAMERA_SOURCE", sorter_cfg.vision.camera_source)
     )
+    camera_fallback_note: str | None = None
+    try:
+        source, normalized_camera = create_camera_source(desired_camera, sorter_cfg.vision)
+        sorter_cfg.vision.camera_source = normalized_camera
+    except (CameraSourceError, ValueError) as exc:
+        camera_fallback_note = (
+            f"Camera source '{desired_camera}' unavailable ({exc}); fell back to synthetic."
+        )
+        source = SyntheticConveyorSource(
+            width=sorter_cfg.vision.frame_width,
+            height=sorter_cfg.vision.frame_height,
+            roi=sorter_cfg.vision.roi,
+            px_per_mm=sorter_cfg.vision.px_per_mm,
+        )
+        sorter_cfg.vision.camera_source = "synthetic"
+
     vision = VisionPipeline(
         source=source,
         config=sorter_cfg.vision,
@@ -136,6 +166,8 @@ def create_app(
         driver=resolved_driver,
         vision=vision,
     )
+    if camera_fallback_note is not None:
+        controller._add_log(camera_fallback_note)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -182,7 +214,7 @@ def create_app(
     def _handle_control_error(exc: Exception) -> JSONResponse:
         if isinstance(exc, (WorkspaceError, ValueError)):
             return JSONResponse(status_code=400, content={"detail": str(exc)})
-        if isinstance(exc, BridgeDisconnectedError):
+        if isinstance(exc, (BridgeDisconnectedError, CameraSourceError)):
             return JSONResponse(status_code=503, content={"detail": str(exc)})
         if isinstance(exc, (MotionAbortedError, ArmBusyError)):
             return JSONResponse(status_code=409, content={"detail": str(exc)})
@@ -332,10 +364,25 @@ def create_app(
         return {"ok": True}
 
     @app.post("/api/calibrate-cam")
-    def api_calibrate_cam(_user: str = Depends(require_user)) -> Response:
+    def api_calibrate_cam(
+        body: CalibrateCamRequest | None = None,
+        _user: str = Depends(require_user),
+    ) -> Response:
         try:
-            px_per_mm = controller.calibrate_camera()
+            known_mm = body.knownLengthMm if body is not None else 100.0
+            px_per_mm = controller.calibrate_camera(known_length_mm=known_mm)
             return JSONResponse(status_code=200, content={"ok": True, "pxPerMm": px_per_mm})
+        except Exception as exc:
+            return _handle_control_error(exc)
+
+    @app.post("/api/camera-source")
+    def api_camera_source(
+        body: CameraSourceRequest,
+        _user: str = Depends(require_user),
+    ) -> Response:
+        try:
+            camera = controller.set_camera_source(body.source, persist=body.persist)
+            return JSONResponse(status_code=200, content={"ok": True, "camera": camera})
         except Exception as exc:
             return _handle_control_error(exc)
 

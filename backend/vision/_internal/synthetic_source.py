@@ -24,6 +24,8 @@ class _SyntheticMango:
 class SyntheticConveyorSource:
     """Generates animated 800x450 BGR conveyor frames with moving mangoes."""
 
+    source_kind = "synthetic"
+
     _CYCLE_SPECS = (
         (84.0, 61.0, 10.0),
         (105.0, 76.0, -8.0),

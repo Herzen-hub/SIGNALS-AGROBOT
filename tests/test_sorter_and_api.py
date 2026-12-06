@@ -8,12 +8,14 @@ import shutil
 import threading
 import time
 
+import cv2
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from backend.auth import AuthConfig
 from backend.dobot_bridge import ArmPose, MockSimDriver, VersePyBridgeDriver, WorkspaceBounds
 from backend.sorter import load_config
+from backend.vision import RoiSpec, SyntheticConveyorSource
 
 _BOUNDS = WorkspaceBounds(
     x_min=100.0,
@@ -41,6 +43,7 @@ def _make_app(
     driver=None,
     bridge_token: str = "bridge-secret",
     config_path: Path | None = None,
+    camera_source: str | None = "synthetic",
 ):
     auth_cfg = AuthConfig(
         admin_user="operator",
@@ -56,6 +59,7 @@ def _make_app(
         auth_config=auth_cfg,
         driver=resolved_driver,
         bridge_token=bridge_token,
+        camera_source=camera_source,
         start_vision=True,
     )
 
@@ -429,3 +433,68 @@ def test_sse_events_streams_status_and_requires_auth(tmp_path: Path) -> None:
         assert "busy" in payload
         assert "poses" in payload
         assert "home" in payload["poses"]
+        assert payload["camera"]["kind"] == "synthetic"
+
+
+def _make_mango_avi(path: Path, length_mm: float = 124.0) -> Path:
+    roi = RoiSpec(x=0.30, y=0.24, w=0.40, h=0.52)
+    synth = SyntheticConveyorSource(width=800, height=450, roi=roi, px_per_mm=1.35)
+    frame = synth.render_single_mango_frame(length_mm=length_mm)
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (800, 450))
+    assert writer.isOpened()
+    for _ in range(3):
+        writer.write(frame)
+    writer.release()
+    return path
+
+
+def test_runtime_camera_source_switch_and_status_metadata(tmp_path: Path) -> None:
+    cfg_copy = tmp_path / "sorter_config.json"
+    shutil.copyfile(Path("config/sorter_config.json"), cfg_copy)
+    video_path = _make_mango_avi(tmp_path / "demo_mangoes.avi", length_mm=124.0)
+    app = _make_app(tmp_path, config_path=cfg_copy)
+
+    with TestClient(app) as client:
+        assert client.post("/api/camera-source", json={"source": "synthetic"}).status_code == 401
+        assert (
+            client.post(
+                "/api/login",
+                json={"username": "operator", "password": "test-password-123"},
+            ).status_code
+            == 200
+        )
+
+        initial = client.get("/api/status").json()
+        assert initial["camera"]["source"] == "synthetic"
+        assert initial["camera"]["kind"] == "synthetic"
+
+        switch = client.post(
+            "/api/camera-source",
+            json={"source": str(video_path), "persist": True},
+        )
+        assert switch.status_code == 200
+        assert switch.json()["camera"]["kind"] == "video"
+
+        status = client.get("/api/status").json()
+        assert status["camera"]["kind"] == "video"
+        assert status["detection"] is not None
+        assert status["detection"]["label"] == "LARGE"
+        assert load_config(cfg_copy).vision.camera_source == str(video_path)
+
+        # Reject invalid non-video paths without breaking the active source.
+        bad = client.post("/api/camera-source", json={"source": ".env"})
+        assert bad.status_code == 400
+        assert client.get("/api/status").json()["camera"]["kind"] == "video"
+
+        back = client.post("/api/camera-source", json={"source": "synthetic", "persist": True})
+        assert back.status_code == 200
+        assert back.json()["camera"]["kind"] == "synthetic"
+        assert load_config(cfg_copy).vision.camera_source == "synthetic"
+
+
+def test_startup_camera_fallback_when_unavailable(tmp_path: Path) -> None:
+    app = _make_app(tmp_path, camera_source=str(tmp_path / "does_not_exist.mp4"))
+    with _auth_headers_client(app) as client:
+        status = client.get("/api/status").json()
+        assert status["camera"]["kind"] == "synthetic"
+        assert any("fell back to synthetic" in entry for entry in status["log"])

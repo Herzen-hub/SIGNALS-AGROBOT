@@ -15,7 +15,7 @@ from backend.dobot_bridge import (
     BridgeDisconnectedError,
     MotionAbortedError,
 )
-from backend.vision import VisionPipeline
+from backend.vision import VisionPipeline, create_camera_source
 
 from .config import SorterConfig, save_config
 
@@ -326,11 +326,27 @@ class SorterController:
             self._counts = {"small": 0, "medium": 0, "large": 0}
         self._add_log("Mango size counters reset to 0.")
 
-    def calibrate_camera(self) -> float:
+    def calibrate_camera(self, known_length_mm: float = 100.0) -> float:
         """Calibrate pixel-to-mm scale against the known reference object in ROI."""
-        px_per_mm = self._vision.calibrate()
+        px_per_mm = self._vision.calibrate(known_length_mm=known_length_mm)
         self._add_log(f"Camera ROI calibrated: {px_per_mm:.3f} px/mm.")
         return px_per_mm
+
+    def set_camera_source(
+        self, source_spec: str, persist: bool = False
+    ) -> dict[str, object]:
+        """Validate, open, and switch the active vision source at runtime."""
+        new_source, normalized = create_camera_source(source_spec, self._config.vision)
+        self._vision.set_source(new_source, normalized)
+        if persist:
+            with self._state_lock:
+                self._config.vision.camera_source = normalized
+                self._config.small_max_mm = self._small_max_mm
+                self._config.med_max_mm = self._med_max_mm
+                save_config(self._config)
+        info = self._vision.get_source_info()
+        self._add_log(f"Switched camera source -> {info['source']} ({info['kind']}).")
+        return info
 
     def set_thresholds(self, small_max_mm: float, med_max_mm: float) -> None:
         """Validate and update mango length classification thresholds."""
@@ -362,6 +378,7 @@ class SorterController:
                     "medMax": self._med_max_mm,
                 },
                 "detection": det.to_dict() if det is not None else None,
+                "camera": self._vision.get_source_info(),
                 "bridgeConnected": arm_state.bridge_connected,
                 "driver": arm_state.driver_name,
                 "busy": busy,
