@@ -2,7 +2,7 @@
 title: AgroBotics Dobot Magician Lite Mango Sorter Web App
 date: 2026-12-06
 branch: feat/dobot-mango-sorter
-status: In Progress
+status: Draft
 ---
 
 # Implementation Plan: AgroBotics Dobot Mango Sorter
