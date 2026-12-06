@@ -1,0 +1,14 @@
+{
+  "script": {
+    "code": [
+      "# version: Python3\nfrom DobotEDU import *\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    ],
+    "tabs": [
+      "pyscript1.py"
+    ]
+  },
+  "verse": {
+    "sceneType": 5,
+    "projectType": 2
+  }
+}
