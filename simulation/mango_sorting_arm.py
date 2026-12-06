@@ -9,7 +9,9 @@ import urllib.request
 SERVER_URL = "http://127.0.0.1:8000"
 BRIDGE_TOKEN = ""  # Optional: match DOBOT_BRIDGE_TOKEN in .env
 COMMAND_POLL_TIMEOUT_S = 5.0
+JOG_POLL_TIMEOUT_S = 0.12
 HEARTBEAT_WAIT_S = 1.5
+JOG_LINK_FAILSAFE_S = 1.5
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _MAIN_LOOP = asyncio.get_event_loop()
@@ -21,6 +23,8 @@ _claw_closed = False
 _conveyor_running = False
 _last_estop_seq = 0
 _last_pose = None
+_active_jog_code = 0
+_last_server_ok = time.monotonic()
 
 
 def _headers():
@@ -113,6 +117,7 @@ async def _async_estop(port_name):
     """Run urgent E-stop RPCs on the main thread's active asyncio loop during an in-flight move."""
     params_base = {"portName": port_name} if port_name else {}
     for method, extra in (
+        ("dobotlink.MagicianLite.SetJOGCmd", {"isJoint": False, "cmd": 0, "isQueued": False}),
         ("dobotlink.MagicianLite.QueuedCmdStop", {"forceStop": True, "isQueued": False}),
         ("dobotlink.MagicianLite.QueuedCmdClear", {"isQueued": False}),
         ("dobotlink.MagicianLite.SetEndEffectorGripper", {"enable": True, "on": False, "isQueued": False}),
@@ -125,12 +130,22 @@ async def _async_estop(port_name):
             pass
 
 
+def _stop_jog_main_thread():
+    global _active_jog_code
+    _active_jog_code = 0
+    try:
+        m_lite.set_jogcmd(is_joint=False, cmd=0, is_queued=False)
+    except Exception:
+        pass
+
+
 def _trigger_estop_main_thread(estop_seq):
-    global _claw_closed, _conveyor_running, _last_estop_seq
+    global _claw_closed, _conveyor_running, _last_estop_seq, _active_jog_code
     with _state_lock:
         _last_estop_seq = max(_last_estop_seq, int(estop_seq))
         _conveyor_running = False
         _claw_closed = False
+    _stop_jog_main_thread()
     try:
         m_lite.queuedcmd_stop(force_stop=True)
         m_lite.queuedcmd_clear()
@@ -173,7 +188,7 @@ def _heartbeat_loop():
 
 
 def _execute_command(cmd):
-    global _claw_closed, _conveyor_running
+    global _claw_closed, _conveyor_running, _active_jog_code
     kind = cmd.get("cmd")
     if kind == "stop":
         _, _, _, handled_seq = _get_cached_state()
@@ -182,11 +197,21 @@ def _execute_command(cmd):
             _trigger_estop_main_thread(seq)
         return
 
+    if kind == "jog_hold":
+        code = int(cmd.get("code", 0))
+        is_joint = bool(cmd.get("is_joint", False))
+        _active_jog_code = code
+        m_lite.set_jogcmd(is_joint=is_joint, cmd=code, is_queued=False)
+        return
+
+    if _active_jog_code != 0:
+        _stop_jog_main_thread()
+
     if kind == "home":
         m_lite.set_homecmd()
     elif kind == "move":
         m_lite.set_ptpcmd(
-            ptp_mode=int(cmd.get("ptp_mode", 0)),
+            ptp_mode=int(cmd.get("ptp_mode", 2)),
             x=float(cmd["x"]),
             y=float(cmd["y"]),
             z=float(cmd["z"]),
@@ -223,10 +248,12 @@ while True:
 _hb_thread = threading.Thread(target=_heartbeat_loop, daemon=True)
 _hb_thread.start()
 
-print("[AgroBotics] Bridge connected (concurrent heartbeat + E-stop watcher active).")
+print("[AgroBotics] Bridge connected (concurrent heartbeat + Hold-to-Jog + E-stop active).")
 while True:
     try:
-        cmd = _get_next(timeout_s=COMMAND_POLL_TIMEOUT_S)
+        poll_t = JOG_POLL_TIMEOUT_S if _active_jog_code != 0 else COMMAND_POLL_TIMEOUT_S
+        cmd = _get_next(timeout_s=poll_t)
+        _last_server_ok = time.monotonic()
         if cmd is not None:
             cmd_id = cmd.get("id")
             err = None
@@ -241,15 +268,22 @@ while True:
                 print("[AgroBotics] Command error:", err)
             _post_state(ack_cmd_id=cmd_id, ack_estop_seq=ack_estop, error=err)
         else:
-            # Refresh cached pose on the main thread after each 5s idle poll.
-            try:
-                _read_pose_main_thread()
-            except Exception:
-                pass
+            if _active_jog_code != 0:
+                # Stream live pose back to the UI (~8 Hz) while continuous jog is held.
+                _post_state()
+            else:
+                try:
+                    _read_pose_main_thread()
+                except Exception:
+                    pass
     except KeyboardInterrupt:
         _stop_event.set()
+        _stop_jog_main_thread()
         print("[AgroBotics] Bridge stopped.")
         break
     except Exception as exc:
+        if _active_jog_code != 0 and (time.monotonic() - _last_server_ok) >= JOG_LINK_FAILSAFE_S:
+            print("[AgroBotics] Link interrupted during jog -> halting arm.")
+            _stop_jog_main_thread()
         print("[AgroBotics] Link retry:", exc)
-        time.sleep(1.0)
+        time.sleep(0.5 if _active_jog_code != 0 else 1.0)

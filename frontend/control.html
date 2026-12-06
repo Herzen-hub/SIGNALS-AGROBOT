@@ -42,9 +42,10 @@
       <section class="panel-card" aria-labelledby="jogHeading">
         <div class="card-header-row">
           <h2 id="jogHeading" class="card-title">Dobot Position &amp; Jog</h2>
-          <div class="step-group" role="group" aria-label="Jog step size">
+          <div class="step-group" role="group" aria-label="Jog mode and step size">
+            <button type="button" class="step-btn" data-step="hold" aria-pressed="true">Hold</button>
             <button type="button" class="step-btn" data-step="1" aria-pressed="false">1 mm</button>
-            <button type="button" class="step-btn" data-step="10" aria-pressed="true">10 mm</button>
+            <button type="button" class="step-btn" data-step="10" aria-pressed="false">10 mm</button>
             <button type="button" class="step-btn" data-step="25" aria-pressed="false">25 mm</button>
           </div>
         </div>
@@ -72,30 +73,30 @@
           </div>
         </dl>
 
-        <h3 class="card-sub-title">Planar XY &amp; Vertical Z (<span id="stepLabel">10</span> mm steps)</h3>
+        <h3 class="card-sub-title">Planar XY &amp; Vertical Z (<span id="stepLabel">Hold to glide</span>)</h3>
         <div class="jog-split">
           <div class="xy-cross" role="group" aria-label="XY planar jog">
             <span></span>
-            <button type="button" class="btn" data-jog="1,0,0" data-motion-control>Forward (+X)</button>
+            <button type="button" class="btn btn-holdable" data-axis="x+" data-jog="1,0,0" data-motion-control>Forward (+X)</button>
             <span></span>
-            <button type="button" class="btn" data-jog="0,1,0" data-motion-control>Left (+Y)</button>
+            <button type="button" class="btn btn-holdable" data-axis="y+" data-jog="0,1,0" data-motion-control>Left (+Y)</button>
             <button type="button" class="btn btn-primary" id="homeBtn" data-motion-control>Home</button>
-            <button type="button" class="btn" data-jog="0,-1,0" data-motion-control>Right (-Y)</button>
+            <button type="button" class="btn btn-holdable" data-axis="y-" data-jog="0,-1,0" data-motion-control>Right (-Y)</button>
             <span></span>
-            <button type="button" class="btn" data-jog="-1,0,0" data-motion-control>Back (-X)</button>
+            <button type="button" class="btn btn-holdable" data-axis="x-" data-jog="-1,0,0" data-motion-control>Back (-X)</button>
             <span></span>
           </div>
 
           <div class="z-column" role="group" aria-label="Z vertical jog">
-            <button type="button" class="btn btn-z" data-jog="0,0,1" data-motion-control>Up (+Z)</button>
-            <button type="button" class="btn btn-z" data-jog="0,0,-1" data-motion-control>Down (-Z)</button>
+            <button type="button" class="btn btn-z btn-holdable" data-axis="z+" data-jog="0,0,1" data-motion-control>Up (+Z)</button>
+            <button type="button" class="btn btn-z btn-holdable" data-axis="z-" data-jog="0,0,-1" data-motion-control>Down (-Z)</button>
           </div>
         </div>
 
         <h3 class="card-sub-title">Wrist Rotation &amp; Claw Gripper</h3>
         <div class="wrist-claw-row">
-          <button type="button" class="btn btn-sm" id="rotNegBtn" data-motion-control>-R 15°</button>
-          <button type="button" class="btn btn-sm" id="rotPosBtn" data-motion-control>+R 15°</button>
+          <button type="button" class="btn btn-sm btn-holdable" id="rotNegBtn" data-axis="r-" data-motion-control>-R</button>
+          <button type="button" class="btn btn-sm btn-holdable" id="rotPosBtn" data-axis="r+" data-motion-control>+R</button>
           <button type="button" class="btn btn-sm" id="closeClawBtn" data-motion-control aria-pressed="false">Close claw</button>
           <button type="button" class="btn btn-sm" id="openClawBtn" data-motion-control aria-pressed="true">Open claw</button>
         </div>
@@ -105,8 +106,8 @@
           <button type="button" class="btn btn-sm" id="kbdToggleBtn" aria-pressed="false">Keyboard Jog: Off</button>
         </div>
         <p class="kbd-hint" id="kbdHint">
-          Arm Keyboard Jog to use <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows (XY),
-          <kbd>Q</kbd>/<kbd>E</kbd> (Z), and <kbd>Space</kbd> (E-stop).
+          Cartesian linear (MOVL): +X forward from robot base, +Y robot left, +Z up.
+          Press and hold in <strong>Hold</strong> mode (or arm Keyboard Jog for <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows, <kbd>Q</kbd>/<kbd>E</kbd>, <kbd>Space</kbd> E-stop).
         </p>
       </section>
 

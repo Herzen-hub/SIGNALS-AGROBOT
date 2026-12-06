@@ -346,6 +346,18 @@
     background-color: rgba(96, 165, 250, 0.28);
   }
 
+  .btn-holdable {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .btn-holdable.holding {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
   .button-row {
     display: flex;
     gap: 10px;

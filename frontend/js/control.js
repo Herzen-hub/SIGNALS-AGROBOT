@@ -4,7 +4,6 @@ import {
   connectTelemetry,
   renderActivityLog,
   renderStatusPills,
-  setMotionButtonsDisabled,
   syncFieldValidity,
 } from '/js/api.js';
 
@@ -18,12 +17,21 @@ const BOUNDS = {
 };
 
 const WRIST_STEP_DEG = 15;
+const HOLD_KEEPALIVE_MS = 400;
 
+let jogMode = 'hold'; // 'hold' | 'step'
 let jogStepMm = 10;
 let demoMode = false;
 let keyboardArmed = false;
 let inFlight = false;
 let serverBusy = false;
+let serverJogAxis = 'idle';
+
+let activeHoldAxis = null;
+let activeHoldBtn = null;
+let activeKeyCode = null;
+let holdKeepaliveTimer = null;
+let demoHoldTimer = null;
 
 let lastPos = { x: 240, y: 0, z: 145, r: 0 };
 let savedPoses = {
@@ -42,6 +50,7 @@ const simState = {
   bridgeConnected: true,
   busy: false,
   activeCommand: null,
+  jogAxis: 'idle',
   clawClosed: false,
   pos: { x: 240, y: 0, z: 145, r: 0 },
   poses: {
@@ -70,7 +79,15 @@ function setError(text = '') {
 }
 
 function updateMotionLock() {
-  setMotionButtonsDisabled(!demoMode && (inFlight || serverBusy));
+  const locked = !demoMode && (inFlight || (serverBusy && serverJogAxis === 'idle' && !activeHoldAxis));
+  document.querySelectorAll('[data-motion-control]').forEach((el) => {
+    // Never disable the currently held button mid-gesture, or pointerup will be swallowed.
+    if (activeHoldBtn && el === activeHoldBtn) {
+      el.disabled = false;
+      return;
+    }
+    el.disabled = Boolean(locked || (activeHoldAxis !== null && el !== activeHoldBtn));
+  });
 }
 
 function updateAxisMeter(axis, value) {
@@ -175,6 +192,7 @@ function renderSavedPoses(poses) {
 
 function renderState(s) {
   serverBusy = Boolean(s.busy);
+  serverJogAxis = s.jogAxis || 'idle';
   updateMotionLock();
 
   renderStatusPills({
@@ -210,9 +228,24 @@ function renderState(s) {
   renderActivityLog($('log'), s.log);
 }
 
+function applyDemoHoldTick(axis) {
+  const stepLin = 3.5;
+  const stepRot = 2.5;
+  if (axis === 'x+') simState.pos.x = clamp(+(simState.pos.x + stepLin).toFixed(1), ...BOUNDS.x);
+  else if (axis === 'x-') simState.pos.x = clamp(+(simState.pos.x - stepLin).toFixed(1), ...BOUNDS.x);
+  else if (axis === 'y+') simState.pos.y = clamp(+(simState.pos.y + stepLin).toFixed(1), ...BOUNDS.y);
+  else if (axis === 'y-') simState.pos.y = clamp(+(simState.pos.y - stepLin).toFixed(1), ...BOUNDS.y);
+  else if (axis === 'z+') simState.pos.z = clamp(+(simState.pos.z + stepLin).toFixed(1), ...BOUNDS.z);
+  else if (axis === 'z-') simState.pos.z = clamp(+(simState.pos.z - stepLin).toFixed(1), ...BOUNDS.z);
+  else if (axis === 'r+') simState.pos.r = clamp(+(simState.pos.r + stepRot).toFixed(1), ...BOUNDS.r);
+  else if (axis === 'r-') simState.pos.r = clamp(+(simState.pos.r - stepRot).toFixed(1), ...BOUNDS.r);
+  renderState(simState);
+}
+
 function handleSimCommand(path, body) {
   if (path === 'stop') {
     simState.mode = 'idle';
+    simState.jogAxis = 'idle';
     simState.clawClosed = false;
     addSimLog('EMERGENCY STOP -> Arm motion halted, claw OPEN.');
   } else if (path === 'jog') {
@@ -271,36 +304,159 @@ async function sendCommand(path, body = {}, isMotion = true) {
   }
 }
 
-// Step size pills
+async function startHoldJog(axis, btnEl = null) {
+  if (activeHoldAxis === axis) return;
+  if (activeHoldAxis !== null) {
+    await stopHoldJog();
+  }
+  setError('');
+  activeHoldAxis = axis;
+  activeHoldBtn = btnEl;
+  if (btnEl) btnEl.classList.add('holding');
+  updateMotionLock();
+
+  if (demoMode) {
+    simState.mode = 'manual';
+    simState.jogAxis = axis;
+    addSimLog(`Hold-jog started: ${axis.toUpperCase()} (demo).`);
+    applyDemoHoldTick(axis);
+    demoHoldTimer = window.setInterval(() => applyDemoHoldTick(axis), 60);
+    return;
+  }
+
+  const res = await apiPost('jog-hold', { axis, isJoint: false });
+  if (!res.ok) {
+    if (res.status !== 401) {
+      setError(res.error || 'Hold-jog failed.');
+    }
+    stopHoldJog(false);
+    return;
+  }
+
+  // Keep server dead-man watchdog alive while held.
+  if (activeHoldAxis === axis) {
+    holdKeepaliveTimer = window.setInterval(() => {
+      if (activeHoldAxis === axis && !demoMode) {
+        apiPost('jog-hold', { axis, isJoint: false });
+      }
+    }, HOLD_KEEPALIVE_MS);
+  }
+}
+
+async function stopHoldJog(notifyServer = true) {
+  if (holdKeepaliveTimer !== null) {
+    window.clearInterval(holdKeepaliveTimer);
+    holdKeepaliveTimer = null;
+  }
+  if (demoHoldTimer !== null) {
+    window.clearInterval(demoHoldTimer);
+    demoHoldTimer = null;
+  }
+  const wasActive = activeHoldAxis !== null;
+  if (activeHoldBtn) {
+    activeHoldBtn.classList.remove('holding');
+  }
+  activeHoldAxis = null;
+  activeHoldBtn = null;
+  activeKeyCode = null;
+  updateMotionLock();
+
+  if (!wasActive) return;
+
+  if (demoMode) {
+    simState.jogAxis = 'idle';
+    renderState(simState);
+    return;
+  }
+  if (notifyServer) {
+    await apiPost('jog-hold', { axis: 'idle', isJoint: false });
+  }
+}
+
+// Mode & Step size pills
 document.querySelectorAll('.step-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    jogStepMm = Number(btn.dataset.step) || 10;
-    $('stepLabel').textContent = String(jogStepMm);
+    stopHoldJog();
+    const val = btn.dataset.step;
+    if (val === 'hold') {
+      jogMode = 'hold';
+      $('stepLabel').textContent = 'Hold to glide';
+    } else {
+      jogMode = 'step';
+      jogStepMm = Number(val) || 10;
+      $('stepLabel').textContent = `${jogStepMm} mm steps`;
+    }
     document.querySelectorAll('.step-btn').forEach((b) => {
       b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
     });
   });
 });
 
-// Split XY & Z jog buttons
-document.querySelectorAll('[data-jog]').forEach((btn) => {
+// Holdable directional buttons (XY, Z, and Wrist R)
+document.querySelectorAll('[data-axis]').forEach((btn) => {
+  const axis = btn.dataset.axis;
+
+  btn.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0 || jogMode !== 'hold') return;
+    ev.preventDefault();
+    try {
+      btn.setPointerCapture(ev.pointerId);
+    } catch {
+      // Fallback if synthetic pointer event has no active capture.
+    }
+    startHoldJog(axis, btn);
+  });
+
+  const endPointerHold = () => {
+    if (activeHoldBtn === btn) {
+      stopHoldJog();
+    }
+  };
+  btn.addEventListener('pointerup', endPointerHold);
+  btn.addEventListener('pointercancel', endPointerHold);
+  btn.addEventListener('lostpointercapture', endPointerHold);
+
   btn.addEventListener('click', () => {
-    const [sx, sy, sz] = btn.dataset.jog.split(',').map(Number);
-    sendCommand('jog', {
-      dx: sx * jogStepMm,
-      dy: sy * jogStepMm,
-      dz: sz * jogStepMm,
-    });
+    if (jogMode === 'hold') return;
+    if (axis === 'r-') {
+      rotateWrist(-WRIST_STEP_DEG);
+      return;
+    }
+    if (axis === 'r+') {
+      rotateWrist(WRIST_STEP_DEG);
+      return;
+    }
+    if (btn.dataset.jog) {
+      const [sx, sy, sz] = btn.dataset.jog.split(',').map(Number);
+      sendCommand('jog', {
+        dx: sx * jogStepMm,
+        dy: sy * jogStepMm,
+        dz: sz * jogStepMm,
+      });
+    }
   });
 });
 
-$('homeBtn').addEventListener('click', () => sendCommand('home'));
-$('stopBtn').addEventListener('click', () => sendCommand('stop', {}, false));
+window.addEventListener('blur', () => stopHoldJog());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopHoldJog();
+});
+
+$('homeBtn').addEventListener('click', async () => {
+  await stopHoldJog();
+  sendCommand('home');
+});
+$('stopBtn').addEventListener('click', async () => {
+  await stopHoldJog(false);
+  sendCommand('stop', {}, false);
+});
 $('closeClawBtn').addEventListener('click', () => sendCommand('claw', { closed: true }));
 $('openClawBtn').addEventListener('click', () => sendCommand('claw', { closed: false }));
-$('logoutBtn').addEventListener('click', apiLogout);
+$('logoutBtn').addEventListener('click', async () => {
+  await stopHoldJog();
+  apiLogout();
+});
 
-// Wrist R rotation stepper
 function rotateWrist(deltaDeg) {
   const nextR = clamp(Number(lastPos.r) + deltaDeg, ...BOUNDS.r);
   sendCommand('move', {
@@ -311,12 +467,10 @@ function rotateWrist(deltaDeg) {
   });
 }
 
-$('rotNegBtn').addEventListener('click', () => rotateWrist(-WRIST_STEP_DEG));
-$('rotPosBtn').addEventListener('click', () => rotateWrist(WRIST_STEP_DEG));
-
 // Saved poses Go & Save Here buttons
 document.querySelectorAll('[data-go-pose]').forEach((btn) => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
+    await stopHoldJog();
     const key = btn.dataset.goPose;
     if (key === 'home') {
       sendCommand('home');
@@ -330,6 +484,7 @@ document.querySelectorAll('[data-go-pose]').forEach((btn) => {
 
 document.querySelectorAll('[data-teach-pose]').forEach((btn) => {
   btn.addEventListener('click', async () => {
+    await stopHoldJog();
     const target = btn.dataset.teachPose;
     await sendCommand('config/teach', { target }, false);
   });
@@ -388,9 +543,10 @@ $('fillCurrentBtn').addEventListener('click', () => {
   validateMoveForm();
 });
 
-$('moveForm').addEventListener('submit', (ev) => {
+$('moveForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   if (!validateMoveForm()) return;
+  await stopHoldJog();
   const payload = {
     x: Number(tx.value),
     y: Number(ty.value),
@@ -402,13 +558,29 @@ $('moveForm').addEventListener('submit', (ev) => {
   sendCommand('move', payload);
 });
 
-// Opt-in Keyboard Jog toggle
+// Opt-in Keyboard Jog toggle (supports continuous hold in Hold mode, single step in Step mode)
 const kbdBtn = $('kbdToggleBtn');
 kbdBtn.addEventListener('click', () => {
   keyboardArmed = !keyboardArmed;
+  if (!keyboardArmed) stopHoldJog();
   kbdBtn.textContent = `Keyboard Jog: ${keyboardArmed ? 'On' : 'Off'}`;
   kbdBtn.setAttribute('aria-pressed', keyboardArmed ? 'true' : 'false');
 });
+
+const KEY_AXIS_MAP = {
+  w: { axis: 'x+', vec: [1, 0, 0] },
+  arrowup: { axis: 'x+', vec: [1, 0, 0] },
+  s: { axis: 'x-', vec: [-1, 0, 0] },
+  arrowdown: { axis: 'x-', vec: [-1, 0, 0] },
+  a: { axis: 'y+', vec: [0, 1, 0] },
+  arrowleft: { axis: 'y+', vec: [0, 1, 0] },
+  d: { axis: 'y-', vec: [0, -1, 0] },
+  arrowright: { axis: 'y-', vec: [0, -1, 0] },
+  q: { axis: 'z+', vec: [0, 0, 1] },
+  pageup: { axis: 'z+', vec: [0, 0, 1] },
+  e: { axis: 'z-', vec: [0, 0, -1] },
+  pagedown: { axis: 'z-', vec: [0, 0, -1] },
+};
 
 window.addEventListener('keydown', (ev) => {
   if (!keyboardArmed) return;
@@ -417,34 +589,33 @@ window.addEventListener('keydown', (ev) => {
 
   if (ev.code === 'Space') {
     ev.preventDefault();
+    stopHoldJog(false);
     sendCommand('stop', {}, false);
     return;
   }
   if (ev.repeat) return;
 
-  const key = ev.key.toLowerCase();
-  const map = {
-    w: [1, 0, 0],
-    arrowup: [1, 0, 0],
-    s: [-1, 0, 0],
-    arrowdown: [-1, 0, 0],
-    a: [0, 1, 0],
-    arrowleft: [0, 1, 0],
-    d: [0, -1, 0],
-    arrowright: [0, -1, 0],
-    q: [0, 0, 1],
-    pageup: [0, 0, 1],
-    e: [0, 0, -1],
-    pagedown: [0, 0, -1],
-  };
-  const vec = map[key];
-  if (!vec) return;
+  const entry = KEY_AXIS_MAP[ev.key.toLowerCase()];
+  if (!entry) return;
   ev.preventDefault();
-  sendCommand('jog', {
-    dx: vec[0] * jogStepMm,
-    dy: vec[1] * jogStepMm,
-    dz: vec[2] * jogStepMm,
-  });
+
+  if (jogMode === 'hold') {
+    activeKeyCode = ev.code;
+    const matchBtn = document.querySelector(`[data-axis="${entry.axis}"]`);
+    startHoldJog(entry.axis, matchBtn);
+  } else {
+    sendCommand('jog', {
+      dx: entry.vec[0] * jogStepMm,
+      dy: entry.vec[1] * jogStepMm,
+      dz: entry.vec[2] * jogStepMm,
+    });
+  }
+});
+
+window.addEventListener('keyup', (ev) => {
+  if (activeKeyCode && ev.code === activeKeyCode) {
+    stopHoldJog();
+  }
 });
 
 // Lazy-load camera feed inside collapsible drawer
@@ -471,6 +642,7 @@ const telemetry = connectTelemetry({
 });
 
 $('simToggleBtn').addEventListener('click', () => {
+  stopHoldJog();
   demoMode = !demoMode;
   $('simToggleBtn').textContent = `Demo Mode: ${demoMode ? 'On' : 'Off'}`;
   $('simToggleBtn').setAttribute('aria-pressed', demoMode ? 'true' : 'false');
@@ -483,4 +655,7 @@ $('simToggleBtn').addEventListener('click', () => {
   }
 });
 
-window.addEventListener('beforeunload', () => telemetry.close());
+window.addEventListener('beforeunload', () => {
+  stopHoldJog();
+  telemetry.close();
+});

@@ -62,6 +62,11 @@ class JogRequest(BaseModel):
     dz: float = 0.0
 
 
+class JogHoldRequest(BaseModel):
+    axis: Literal["idle", "x+", "x-", "y+", "y-", "z+", "z-", "r+", "r-"]
+    isJoint: bool = False
+
+
 class MoveRequest(BaseModel):
     x: float
     y: float
@@ -424,6 +429,14 @@ def create_app(
         try:
             controller.jog(body.dx, body.dy, body.dz)
             return JSONResponse(status_code=200, content={"ok": True})
+        except Exception as exc:
+            return _handle_control_error(exc)
+
+    @app.post("/api/jog-hold")
+    def api_jog_hold(body: JogHoldRequest, _user: str = Depends(require_user)) -> Response:
+        try:
+            controller.jog_hold(body.axis, is_joint=body.isJoint)
+            return JSONResponse(status_code=200, content={"ok": True, "axis": body.axis})
         except Exception as exc:
             return _handle_control_error(exc)
 

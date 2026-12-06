@@ -15,7 +15,24 @@ from .types import (
     BridgeDisconnectedError,
     MotionAbortedError,
     WorkspaceBounds,
+    WorkspaceError,
 )
+
+# Official Dobot Magician Lite SetJOGCmd command codes (verified in DobotLab JS).
+JOG_AXIS_CODES: dict[str, int] = {
+    "idle": 0,
+    "x+": 1,
+    "x-": 2,
+    "y+": 3,
+    "y-": 4,
+    "z+": 5,
+    "z-": 6,
+    "r+": 7,
+    "r-": 8,
+}
+
+# Dobot Magician Lite PTP mode 2 = MOVL (straight-line Cartesian interpolation).
+_PTP_MODE_MOVL = 2
 
 
 @dataclass
@@ -52,6 +69,8 @@ class VersePyBridgeDriver:
         self._active_cmd_id: str | None = None
         self._active_cmd_name: str | None = None
         self._active_cmd_started: float | None = None
+        self._active_jog_axis: str = "idle"
+        self._active_jog_is_joint: bool = False
 
         self._estop_seq = 0
         self._estop_acked_seq = 0
@@ -98,6 +117,27 @@ class VersePyBridgeDriver:
             return True
         return False
 
+    def _at_bound_for_axis_locked(self, axis: str) -> str | None:
+        p = self._pose
+        b = self._bounds
+        if axis == "x+" and p.x >= b.x_max:
+            return f"X is already at upper workspace bound ({b.x_max}mm)."
+        if axis == "x-" and p.x <= b.x_min:
+            return f"X is already at lower workspace bound ({b.x_min}mm)."
+        if axis == "y+" and p.y >= b.y_max:
+            return f"Y is already at upper workspace bound ({b.y_max}mm)."
+        if axis == "y-" and p.y <= b.y_min:
+            return f"Y is already at lower workspace bound ({b.y_min}mm)."
+        if axis == "z+" and p.z >= b.z_max:
+            return f"Z is already at upper workspace bound ({b.z_max}mm)."
+        if axis == "z-" and p.z <= b.z_min:
+            return f"Z is already at lower workspace bound ({b.z_min}mm)."
+        if axis == "r+" and p.r >= b.r_max:
+            return f"R is already at upper rotation bound ({b.r_max}deg)."
+        if axis == "r-" and p.r <= b.r_min:
+            return f"R is already at lower rotation bound ({b.r_min}deg)."
+        return None
+
     def _apply_telemetry_locked(
         self,
         pose: dict[str, float] | None,
@@ -127,11 +167,30 @@ class VersePyBridgeDriver:
                 changed = True
         return changed
 
+    def _enqueue_jog_idle_locked(self) -> None:
+        self._active_jog_axis = "idle"
+        self._active_jog_is_joint = False
+        if self._is_connected_locked():
+            cmd_id = uuid.uuid4().hex[:12]
+            item = _PendingCommand(
+                cmd_id=cmd_id,
+                payload={
+                    "id": cmd_id,
+                    "cmd": "jog_hold",
+                    "axis": "idle",
+                    "code": 0,
+                    "is_joint": False,
+                },
+            )
+            self._queue.appendleft(item)
+            self._cond.notify_all()
+
     def _dispatch_command(
         self,
         payload: dict[str, object],
         abort_event: threading.Event | None = None,
         wait_for_ack: bool = True,
+        urgent: bool = False,
     ) -> ArmPose | None:
         cmd_id = uuid.uuid4().hex[:12]
         full_payload = {"id": cmd_id, **payload}
@@ -142,8 +201,12 @@ class VersePyBridgeDriver:
                 raise BridgeDisconnectedError(
                     "DobotLab Virtual Simulation is not connected. Import simulation/mango_sorting_arm.py in DobotLab and click Run program."
                 )
-            self._queue.append(pending)
-            self._pending[cmd_id] = pending
+            if urgent:
+                self._queue.appendleft(pending)
+            else:
+                self._queue.append(pending)
+            if wait_for_ack:
+                self._pending[cmd_id] = pending
             self._cond.notify_all()
 
         if not wait_for_ack:
@@ -199,6 +262,12 @@ class VersePyBridgeDriver:
                 changed = True
             if self._apply_telemetry_locked(pose, claw_closed, conveyor_running):
                 changed = True
+                if (
+                    self._active_jog_axis != "idle"
+                    and not self._active_jog_is_joint
+                    and self._at_bound_for_axis_locked(self._active_jog_axis) is not None
+                ):
+                    self._enqueue_jog_idle_locked()
             if ack_estop_seq is not None:
                 seq_val = int(ack_estop_seq)
                 if seq_val >= self._estop_seq:
@@ -227,8 +296,9 @@ class VersePyBridgeDriver:
                 "bridgeConnected": True,
                 "estopPending": self._estop_pending,
                 "estopSeq": self._estop_seq,
-                "busy": self._active_cmd_id is not None,
-                "activeCommand": self._active_cmd_name,
+                "busy": self._active_cmd_id is not None or self._active_jog_axis != "idle",
+                "activeCommand": self._active_cmd_name
+                or (f"jog:{self._active_jog_axis}" if self._active_jog_axis != "idle" else None),
             }
 
     def poll_next_command(self, timeout_s: float = 0.5) -> dict[str, object] | None:
@@ -254,7 +324,7 @@ class VersePyBridgeDriver:
                 item = self._queue.popleft()
                 self._last_heartbeat = time.monotonic()
                 cmd_name = str(item.payload.get("cmd", ""))
-                if cmd_name != "stop":
+                if cmd_name not in {"stop", "jog_hold"}:
                     self._active_cmd_id = item.cmd_id
                     self._active_cmd_name = cmd_name
                     self._active_cmd_started = self._last_heartbeat
@@ -284,6 +354,12 @@ class VersePyBridgeDriver:
 
             if self._apply_telemetry_locked(pose, claw_closed, conveyor_running):
                 notify = True
+                if (
+                    self._active_jog_axis != "idle"
+                    and not self._active_jog_is_joint
+                    and self._at_bound_for_axis_locked(self._active_jog_axis) is not None
+                ):
+                    self._enqueue_jog_idle_locked()
 
             if ack_estop_seq is not None:
                 seq_val = int(ack_estop_seq)
@@ -312,8 +388,9 @@ class VersePyBridgeDriver:
                 sim=True,
                 bridge_connected=True,
                 driver_name="versepy",
-                busy=self._active_cmd_id is not None,
-                active_command=self._active_cmd_name,
+                busy=self._active_cmd_id is not None or self._active_jog_axis != "idle",
+                active_command=self._active_cmd_name
+                or (f"jog:{self._active_jog_axis}" if self._active_jog_axis != "idle" else None),
             )
 
         if notify:
@@ -358,7 +435,7 @@ class VersePyBridgeDriver:
         ack_pose = self._dispatch_command(
             {
                 "cmd": "move",
-                "ptp_mode": 0,
+                "ptp_mode": _PTP_MODE_MOVL,
                 "x": target.x,
                 "y": target.y,
                 "z": target.z,
@@ -387,10 +464,11 @@ class VersePyBridgeDriver:
             r=cur.r,
         )
         self._bounds.validate(target)
+        # Use MOVL (ptp_mode=2) so single-axis jogs travel in a straight Cartesian line without joint-space arc drift.
         ack_pose = self._dispatch_command(
             {
                 "cmd": "move",
-                "ptp_mode": 1,
+                "ptp_mode": _PTP_MODE_MOVL,
                 "x": target.x,
                 "y": target.y,
                 "z": target.z,
@@ -401,6 +479,52 @@ class VersePyBridgeDriver:
         if ack_pose is None:
             with self._cond:
                 self._pose = target
+        self._notify_callbacks()
+
+    def jog_hold(self, axis: str, is_joint: bool = False) -> None:
+        """Start or stop continuous Cartesian/Joint hold-to-jog via SetJOGCmd."""
+        normalized = axis.strip().lower()
+        if normalized not in JOG_AXIS_CODES:
+            allowed = ", ".join(sorted(JOG_AXIS_CODES))
+            raise ValueError(f"Unsupported jog axis '{axis}'. Expected one of: {allowed}.")
+        code = JOG_AXIS_CODES[normalized]
+        joint_flag = bool(is_joint)
+
+        with self._cond:
+            if normalized == "idle":
+                if self._active_jog_axis == "idle" and not self._is_connected_locked():
+                    return
+                self._enqueue_jog_idle_locked()
+            else:
+                if not self._is_connected_locked():
+                    raise BridgeDisconnectedError(
+                        "DobotLab Virtual Simulation is not connected. Import simulation/mango_sorting_arm.py in DobotLab and click Run program."
+                    )
+                if not joint_flag:
+                    bound_err = self._at_bound_for_axis_locked(normalized)
+                    if bound_err is not None:
+                        raise WorkspaceError(bound_err)
+                # Keepalive on the same active axis needs no duplicate command spam.
+                if (
+                    self._active_jog_axis == normalized
+                    and self._active_jog_is_joint == joint_flag
+                ):
+                    return
+                self._active_jog_axis = normalized
+                self._active_jog_is_joint = joint_flag
+                cmd_id = uuid.uuid4().hex[:12]
+                item = _PendingCommand(
+                    cmd_id=cmd_id,
+                    payload={
+                        "id": cmd_id,
+                        "cmd": "jog_hold",
+                        "axis": normalized,
+                        "code": code,
+                        "is_joint": joint_flag,
+                    },
+                )
+                self._queue.append(item)
+                self._cond.notify_all()
         self._notify_callbacks()
 
     def set_claw(self, closed: bool) -> None:
@@ -434,6 +558,8 @@ class VersePyBridgeDriver:
             self._active_cmd_id = None
             self._active_cmd_name = None
             self._active_cmd_started = None
+            self._active_jog_axis = "idle"
+            self._active_jog_is_joint = False
             self._conveyor_running = False
             self._claw_closed = False
             if was_connected:
@@ -461,8 +587,9 @@ class VersePyBridgeDriver:
                 sim=True,
                 bridge_connected=self._is_connected_locked(),
                 driver_name="versepy",
-                busy=self._active_cmd_id is not None,
-                active_command=self._active_cmd_name,
+                busy=self._active_cmd_id is not None or self._active_jog_axis != "idle",
+                active_command=self._active_cmd_name
+                or (f"jog:{self._active_jog_axis}" if self._active_jog_axis != "idle" else None),
             )
 
     def close(self) -> None:

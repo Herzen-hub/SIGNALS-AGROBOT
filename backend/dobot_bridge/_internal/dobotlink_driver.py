@@ -15,6 +15,7 @@ from .types import (
     MotionAbortedError,
     WorkspaceBounds,
 )
+from .versepy_driver import JOG_AXIS_CODES
 
 
 class DobotLinkRpcDriver:
@@ -123,7 +124,7 @@ class DobotLinkRpcDriver:
             "dobotlink.MagicianLite.SetPTPCmd",
             {
                 "portName": port,
-                "ptpMode": 0,
+                "ptpMode": 2,
                 "x": target.x,
                 "y": target.y,
                 "z": target.z,
@@ -145,6 +146,21 @@ class DobotLinkRpcDriver:
         with self._lock:
             cur = self._pose
         self.move(cur.x + float(dx), cur.y + float(dy), cur.z + float(dz), cur.r, abort_event)
+
+    def jog_hold(self, axis: str, is_joint: bool = False) -> None:
+        normalized = axis.strip().lower()
+        if normalized not in JOG_AXIS_CODES:
+            raise ValueError(f"Unsupported jog axis '{axis}'.")
+        port = self._resolve_port()
+        self._call_rpc(
+            "dobotlink.MagicianLite.SetJOGCmd",
+            {
+                "portName": port,
+                "isJoint": bool(is_joint),
+                "cmd": JOG_AXIS_CODES[normalized],
+                "isQueued": False,
+            },
+        )
 
     def set_claw(self, closed: bool) -> None:
         port = self._resolve_port()
