@@ -7,14 +7,14 @@
     "r": 0.0
   },
   "workspace_bounds": {
-    "x_min": 100.0,
+    "x_min": -310.0,
     "x_max": 320.0,
-    "y_min": -220.0,
-    "y_max": 220.0,
+    "y_min": -310.0,
+    "y_max": 310.0,
     "z_min": -60.0,
     "z_max": 150.0,
-    "r_min": -90.0,
-    "r_max": 90.0,
+    "r_min": -135.0,
+    "r_max": 135.0,
     "radius_min": 145.0,
     "radius_max": 310.0
   },

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 
@@ -32,6 +33,12 @@ class MockSimDriver:
         self._jog_axis: str = "idle"
         self._jog_stop_event = threading.Event()
         self._jog_thread: threading.Thread | None = None
+
+    @property
+    def active_jog_axis(self) -> str:
+        """Current active jog axis ('idle' when stopped)."""
+        with self._lock:
+            return self._jog_axis
 
     def set_home_pose(self, pose: ArmPose) -> None:
         self._bounds.validate(pose)
@@ -156,14 +163,42 @@ class MockSimDriver:
                     ny = min(b.y_max, cur.y + linear_step)
                 elif axis == "y-":
                     ny = max(b.y_min, cur.y - linear_step)
-                elif axis == "z+":
+                elif axis == "z+" or axis == "j3+":
                     nz = min(b.z_max, cur.z + linear_step)
-                elif axis == "z-":
+                elif axis == "z-" or axis == "j3-":
                     nz = max(b.z_min, cur.z - linear_step)
-                elif axis == "r+":
+                elif axis == "r+" or axis == "j4+":
                     nr = min(b.r_max, cur.r + rot_step)
-                elif axis == "r-":
+                elif axis == "r-" or axis == "j4-":
                     nr = max(b.r_min, cur.r - rot_step)
+                elif axis in ("j1+", "j1-"):
+                    radius = math.hypot(cur.x, cur.y)
+                    cur_deg = math.degrees(math.atan2(cur.y, cur.x))
+                    delta = rot_step if axis == "j1+" else -rot_step
+                    next_deg = max(-135.0, min(135.0, cur_deg + delta))
+                    rad = math.radians(next_deg)
+                    nx = radius * math.cos(rad)
+                    ny = radius * math.sin(rad)
+                elif axis in ("j2+", "j2-"):
+                    radius = math.hypot(cur.x, cur.y)
+                    angle = math.atan2(cur.y, cur.x)
+                    next_reach = (
+                        min(b.radius_max, radius + linear_step)
+                        if axis == "j2+"
+                        else max(b.radius_min, radius - linear_step)
+                    )
+                    nx = next_reach * math.cos(angle)
+                    ny = next_reach * math.sin(angle)
+                # Guard against IEEE-754 float overshoot on exact radial boundaries.
+                new_r = math.hypot(nx, ny)
+                if new_r > b.radius_max and math.hypot(cur.x, cur.y) <= b.radius_max:
+                    shrink = (b.radius_max - 1e-6) / new_r
+                    nx *= shrink
+                    ny *= shrink
+                elif 0 < new_r < b.radius_min and math.hypot(cur.x, cur.y) >= b.radius_min:
+                    grow = (b.radius_min + 1e-6) / new_r
+                    nx *= grow
+                    ny *= grow
                 nxt = ArmPose(nx, ny, nz, nr)
                 try:
                     b.validate(nxt)
@@ -221,6 +256,11 @@ class MockSimDriver:
 
     def get_state(self) -> ArmState:
         with self._lock:
+            j1 = (
+                math.degrees(math.atan2(self._pose.y, self._pose.x))
+                if (self._pose.x != 0.0 or self._pose.y != 0.0)
+                else 0.0
+            )
             return ArmState(
                 pose=self._pose,
                 claw_closed=self._claw_closed,
@@ -231,6 +271,7 @@ class MockSimDriver:
                 busy=self._active_command is not None,
                 active_command=self._active_command,
                 speed_ratio=self._speed_ratio,
+                joints=(round(j1, 2), 0.0, 0.0, round(self._pose.r, 2)),
             )
 
     def close(self) -> None:

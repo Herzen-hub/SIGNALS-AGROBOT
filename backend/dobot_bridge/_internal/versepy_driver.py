@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
+import math
 import threading
 import time
 import uuid
@@ -29,9 +30,18 @@ JOG_AXIS_CODES: dict[str, int] = {
     "z-": 6,
     "r+": 7,
     "r-": 8,
+    "j1+": 1,
+    "j1-": 2,
+    "j2+": 3,
+    "j2-": 4,
+    "j3+": 5,
+    "j3-": 6,
+    "j4+": 7,
+    "j4-": 8,
 }
 
-# Dobot Magician Lite PTP mode 2 = MOVL (straight-line Cartesian interpolation).
+# Dobot Magician Lite PTP modes: 1 = MOVJ (joint arc), 2 = MOVL (straight Cartesian).
+_PTP_MODE_MOVJ = 1
 _PTP_MODE_MOVL = 2
 
 
@@ -65,6 +75,7 @@ class VersePyBridgeDriver:
         self._queue: deque[_PendingCommand] = deque()
         self._pending: dict[str, _PendingCommand] = {}
         self._last_heartbeat: float | None = None
+        self._last_cmd_poll: float | None = None
 
         self._active_cmd_id: str | None = None
         self._active_cmd_name: str | None = None
@@ -78,6 +89,7 @@ class VersePyBridgeDriver:
         self._closed = False
 
         self._pose = home_pose
+        self._joints: tuple[float, float, float, float] | None = None
         self._claw_closed = False
         self._conveyor_running = False
         self._speed_ratio = 100
@@ -121,10 +133,22 @@ class VersePyBridgeDriver:
                 self._cond.notify_all()
         self._notify_callbacks()
 
+    @property
+    def active_jog_axis(self) -> str:
+        """Current active jog axis ('idle' when stopped)."""
+        with self._cond:
+            return self._active_jog_axis
+
     def _is_connected_locked(self) -> bool:
         if self._last_heartbeat is None:
             return False
         now = time.monotonic()
+        if (
+            self._last_cmd_poll is not None
+            and self._active_cmd_id is None
+            and (now - self._last_cmd_poll) > max(self._heartbeat_timeout_s, 10.0)
+        ):
+            return False
         if (now - self._last_heartbeat) <= self._heartbeat_timeout_s:
             return True
         if (
@@ -143,6 +167,7 @@ class VersePyBridgeDriver:
         pose: dict[str, float] | None,
         claw_closed: bool | None,
         conveyor_running: bool | None,
+        joints: list[float] | tuple[float, ...] | None = None,
     ) -> bool:
         changed = False
         if pose is not None:
@@ -154,6 +179,11 @@ class VersePyBridgeDriver:
             )
             if new_pose != self._pose:
                 self._pose = new_pose
+                changed = True
+        if joints is not None and len(joints) >= 4:
+            parsed = tuple(round(float(v), 2) for v in joints[:4])
+            if all(math.isfinite(v) for v in parsed) and parsed != self._joints:
+                self._joints = parsed
                 changed = True
         if claw_closed is not None:
             flag = bool(claw_closed)
@@ -167,7 +197,15 @@ class VersePyBridgeDriver:
                 changed = True
         return changed
 
+    def _strip_queued_jog_hold_locked(self) -> None:
+        if any(item.payload.get("cmd") == "jog_hold" for item in self._queue):
+            self._queue = deque(
+                item for item in self._queue if item.payload.get("cmd") != "jog_hold"
+            )
+
     def _enqueue_jog_idle_locked(self) -> None:
+        prev_joint = self._active_jog_is_joint
+        self._strip_queued_jog_hold_locked()
         self._active_jog_axis = "idle"
         self._active_jog_is_joint = False
         if self._is_connected_locked():
@@ -179,7 +217,7 @@ class VersePyBridgeDriver:
                     "cmd": "jog_hold",
                     "axis": "idle",
                     "code": 0,
-                    "is_joint": False,
+                    "is_joint": prev_joint,
                 },
             )
             self._queue.appendleft(item)
@@ -252,6 +290,7 @@ class VersePyBridgeDriver:
         conveyor_running: bool | None = None,
         ack_estop_seq: int | None = None,
         wait_s: float = 0.0,
+        joints: list[float] | tuple[float, ...] | None = None,
     ) -> dict[str, object]:
         """Keep the bridge alive during long moves and deliver out-of-band E-stop flags."""
         changed = False
@@ -260,7 +299,7 @@ class VersePyBridgeDriver:
             self._last_heartbeat = time.monotonic()
             if not was_connected:
                 changed = True
-            if self._apply_telemetry_locked(pose, claw_closed, conveyor_running):
+            if self._apply_telemetry_locked(pose, claw_closed, conveyor_running, joints=joints):
                 changed = True
                 if (
                     self._active_jog_axis != "idle"
@@ -305,6 +344,7 @@ class VersePyBridgeDriver:
         self,
         timeout_s: float = 0.5,
         pose: dict[str, float] | None = None,
+        joints: list[float] | tuple[float, ...] | None = None,
     ) -> dict[str, object] | None:
         """Called by DobotLab bridge script to long-poll the next queued command."""
         deadline = time.monotonic() + max(0.0, float(timeout_s))
@@ -313,11 +353,15 @@ class VersePyBridgeDriver:
 
         with self._cond:
             was_connected = self._is_connected_locked()
-            self._last_heartbeat = time.monotonic()
+            now = time.monotonic()
+            self._last_heartbeat = now
+            self._last_cmd_poll = now
             if not was_connected:
                 notify = True
 
-            if pose is not None and self._apply_telemetry_locked(pose, None, None):
+            if (pose is not None or joints is not None) and self._apply_telemetry_locked(
+                pose, None, None, joints=joints
+            ):
                 notify = True
                 if (
                     self._active_jog_axis != "idle"
@@ -334,18 +378,22 @@ class VersePyBridgeDriver:
             while not self._queue and not self._closed:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    self._last_heartbeat = time.monotonic()
+                    now = time.monotonic()
+                    self._last_heartbeat = now
+                    self._last_cmd_poll = now
                     break
                 self._cond.wait(timeout=remaining)
 
             if self._queue:
                 item = self._queue.popleft()
-                self._last_heartbeat = time.monotonic()
+                now = time.monotonic()
+                self._last_heartbeat = now
+                self._last_cmd_poll = now
                 cmd_name = str(item.payload.get("cmd", ""))
                 if cmd_name not in {"stop", "jog_hold", "speed"}:
                     self._active_cmd_id = item.cmd_id
                     self._active_cmd_name = cmd_name
-                    self._active_cmd_started = self._last_heartbeat
+                    self._active_cmd_started = now
                     notify = True
                 result = dict(item.payload)
 
@@ -361,6 +409,7 @@ class VersePyBridgeDriver:
         ack_cmd_id: str | None = None,
         ack_estop_seq: int | None = None,
         error: str | None = None,
+        joints: list[float] | tuple[float, ...] | None = None,
     ) -> ArmState:
         """Called by DobotLab bridge script to report pose updates and command acks."""
         notify = False
@@ -370,7 +419,7 @@ class VersePyBridgeDriver:
             if not was_connected:
                 notify = True
 
-            if self._apply_telemetry_locked(pose, claw_closed, conveyor_running):
+            if self._apply_telemetry_locked(pose, claw_closed, conveyor_running, joints=joints):
                 notify = True
                 if (
                     self._active_jog_axis != "idle"
@@ -410,6 +459,7 @@ class VersePyBridgeDriver:
                 active_command=self._active_cmd_name
                 or (f"jog:{self._active_jog_axis}" if self._active_jog_axis != "idle" else None),
                 speed_ratio=self._speed_ratio,
+                joints=self._joints,
             )
 
         if notify:
@@ -451,10 +501,11 @@ class VersePyBridgeDriver:
             r=current_r if r is None else float(r),
         )
         self._bounds.validate(target)
+        # Use MOVJ (ptp_mode=1) so cross-quadrant moves arc around the base safely.
         ack_pose = self._dispatch_command(
             {
                 "cmd": "move",
-                "ptp_mode": _PTP_MODE_MOVL,
+                "ptp_mode": _PTP_MODE_MOVJ,
                 "x": target.x,
                 "y": target.y,
                 "z": target.z,
@@ -507,7 +558,7 @@ class VersePyBridgeDriver:
             allowed = ", ".join(sorted(JOG_AXIS_CODES))
             raise ValueError(f"Unsupported jog axis '{axis}'. Expected one of: {allowed}.")
         code = JOG_AXIS_CODES[normalized]
-        joint_flag = bool(is_joint)
+        joint_flag = bool(is_joint) or normalized.startswith("j")
 
         with self._cond:
             if normalized == "idle":
@@ -529,6 +580,7 @@ class VersePyBridgeDriver:
                     and self._active_jog_is_joint == joint_flag
                 ):
                     return
+                self._strip_queued_jog_hold_locked()
                 self._active_jog_axis = normalized
                 self._active_jog_is_joint = joint_flag
                 cmd_id = uuid.uuid4().hex[:12]
@@ -610,6 +662,7 @@ class VersePyBridgeDriver:
                 active_command=self._active_cmd_name
                 or (f"jog:{self._active_jog_axis}" if self._active_jog_axis != "idle" else None),
                 speed_ratio=self._speed_ratio,
+                joints=self._joints,
             )
 
     def close(self) -> None:

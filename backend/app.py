@@ -63,7 +63,25 @@ class JogRequest(BaseModel):
 
 
 class JogHoldRequest(BaseModel):
-    axis: Literal["idle", "x+", "x-", "y+", "y-", "z+", "z-", "r+", "r-"]
+    axis: Literal[
+        "idle",
+        "x+",
+        "x-",
+        "y+",
+        "y-",
+        "z+",
+        "z-",
+        "r+",
+        "r-",
+        "j1+",
+        "j1-",
+        "j2+",
+        "j2-",
+        "j3+",
+        "j3-",
+        "j4+",
+        "j4-",
+    ]
     isJoint: bool = False
 
 
@@ -84,6 +102,7 @@ class ClawRequest(BaseModel):
 
 class BridgeStateRequest(BaseModel):
     pose: dict[str, float] | None = None
+    joints: list[float] | None = None
     clawClosed: bool | None = None
     conveyorRunning: bool | None = None
     ackCmdId: str | None = None
@@ -93,6 +112,7 @@ class BridgeStateRequest(BaseModel):
 
 class BridgeHeartbeatRequest(BaseModel):
     pose: dict[str, float] | None = None
+    joints: list[float] | None = None
     clawClosed: bool | None = None
     conveyorRunning: bool | None = None
     ackEstopSeq: int | None = None
@@ -510,6 +530,10 @@ def create_app(
         y: float | None = Query(default=None),
         z: float | None = Query(default=None),
         r: float | None = Query(default=None),
+        j1: float | None = Query(default=None),
+        j2: float | None = Query(default=None),
+        j3: float | None = Query(default=None),
+        j4: float | None = Query(default=None),
         _auth: None = Depends(require_bridge_access),
     ) -> dict[str, object]:
         if isinstance(resolved_driver, VersePyBridgeDriver):
@@ -518,7 +542,14 @@ def create_app(
                 pose = {"x": x, "y": y, "z": z}
                 if r is not None:
                     pose["r"] = r
-            cmd = await asyncio.to_thread(resolved_driver.poll_next_command, timeout, pose)
+            joints = (
+                [j1, j2, j3, j4]
+                if (j1 is not None and j2 is not None and j3 is not None and j4 is not None)
+                else None
+            )
+            cmd = await asyncio.to_thread(
+                resolved_driver.poll_next_command, timeout, pose, joints=joints
+            )
             return {"command": cmd}
         return {"command": None}
 
@@ -536,6 +567,7 @@ def create_app(
                 conveyor_running=body.conveyorRunning,
                 ack_estop_seq=body.ackEstopSeq,
                 wait_s=wait,
+                joints=body.joints,
             )
         return {
             "ok": True,
@@ -559,6 +591,7 @@ def create_app(
                 ack_cmd_id=body.ackCmdId,
                 ack_estop_seq=body.ackEstopSeq,
                 error=body.error,
+                joints=body.joints,
             )
             return {"ok": True, "bridgeConnected": state.bridge_connected}
         return {"ok": True, "bridgeConnected": False}

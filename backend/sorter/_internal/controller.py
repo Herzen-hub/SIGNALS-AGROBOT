@@ -352,18 +352,19 @@ class SorterController:
                 "Arm is busy executing another command. Wait for completion or trigger E-STOP."
             )
 
+        joint_flag = bool(is_joint) or normalized.startswith("j")
         with self._state_lock:
             prev_axis = self._active_jog_axis
             was_auto = self._mode == "auto"
         if was_auto or prev_axis == "idle":
             self._prepare_manual()
 
-        self._driver.jog_hold(normalized, is_joint=is_joint)
+        self._driver.jog_hold(normalized, is_joint=joint_flag)
         with self._state_lock:
             self._active_jog_axis = normalized
         self._arm_jog_watchdog()
         if prev_axis != normalized:
-            mode_label = "joint" if is_joint else "Cartesian"
+            mode_label = "joint" if joint_flag else "Cartesian"
             self._add_log(f"Continuous hold-jog started: {normalized.upper()} ({mode_label}).")
         else:
             self._notify_listeners()
@@ -446,6 +447,12 @@ class SorterController:
     def get_status(self) -> dict[str, object]:
         """Return status JSON matching frontend/admin.html and frontend/control.html."""
         arm_state = self._driver.get_state()
+        driver_jog = getattr(self._driver, "active_jog_axis", None)
+        if driver_jog == "idle":
+            with self._state_lock:
+                if self._active_jog_axis != "idle":
+                    self._active_jog_axis = "idle"
+                    self._cancel_jog_watchdog()
         det = self._vision.get_latest_detection()
         with self._state_lock:
             active_cmd = self._active_manual_cmd or arm_state.active_command
@@ -455,6 +462,7 @@ class SorterController:
                 "sim": arm_state.sim,
                 "clawClosed": arm_state.claw_closed,
                 "pos": arm_state.pose.to_dict(),
+                "joints": list(arm_state.joints) if arm_state.joints is not None else None,
                 "counts": dict(self._counts),
                 "thresholds": {
                     "smallMax": self._small_max_mm,

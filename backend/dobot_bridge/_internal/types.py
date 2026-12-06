@@ -53,8 +53,8 @@ class WorkspaceBounds:
     y_max: float
     z_min: float
     z_max: float
-    r_min: float = -90.0
-    r_max: float = 90.0
+    r_min: float = -135.0
+    r_max: float = 135.0
     radius_min: float = 145.0
     radius_max: float = 310.0
 
@@ -106,6 +106,8 @@ class WorkspaceBounds:
 
     def axis_block_reason(self, pose: ArmPose, axis: str) -> str | None:
         """Return a human-readable reason if jogging further along `axis` would exceed limits."""
+        if axis.startswith("j"):
+            return None
         if axis == "x+" and pose.x >= self.x_max:
             return f"X is already at upper workspace bound ({self.x_max:.0f}mm)."
         if axis == "x-" and pose.x <= self.x_min:
@@ -154,6 +156,7 @@ class ArmState:
     busy: bool = False
     active_command: str | None = None
     speed_ratio: int = 100
+    joints: tuple[float, float, float, float] | None = None
 
 
 class ArmDriver(Protocol):

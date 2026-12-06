@@ -171,6 +171,7 @@ def test_versepy_bridge_token_and_command_roundtrip(tmp_path: Path) -> None:
             cmd = driver.poll_next_command(timeout_s=2.0)
             assert cmd is not None
             assert cmd["cmd"] == "move"
+            assert cmd["ptp_mode"] == 1
             driver.report_state(
                 pose={"x": cmd["x"], "y": cmd["y"], "z": cmd["z"], "r": cmd["r"]},
                 ack_cmd_id=cmd["id"],
@@ -639,3 +640,104 @@ def test_radial_reach_bounds_block_outer_corners_and_allow_inward_recovery(tmp_p
         bounds = client.get("/api/status").json()["bounds"]
         assert bounds["radiusMin"] == 145.0
         assert bounds["radiusMax"] == 310.0
+
+
+def test_full_circle_annular_bounds_accept_side_and_rear_poses(tmp_path: Path) -> None:
+    cfg = load_config(Path("config/sorter_config.json"))
+    assert cfg.workspace_bounds.x_min == -310.0
+    assert cfg.workspace_bounds.r_min == -135.0
+    assert cfg.workspace_bounds.r_max == 135.0
+
+    driver = MockSimDriver(
+        home_pose=cfg.home_pose, bounds=cfg.workspace_bounds, move_duration_s=0.0
+    )
+    app = _make_app(tmp_path, driver=driver, config_path=Path("config/sorter_config.json"))
+    with _auth_headers_client(app) as client:
+        # Side (+Y) and rear (-X, -Y) poses inside R 145..310 mm succeed.
+        assert client.post("/api/move", json={"x": 0, "y": 240, "z": 100}).status_code == 200
+        assert client.post("/api/move", json={"x": -180, "y": -160, "z": 100}).status_code == 200
+
+        # Inner dead-zone (R=100 < 145) and outer corner (R=339 > 310) rejected.
+        assert client.post("/api/move", json={"x": 0, "y": 100, "z": 100}).status_code == 400
+        assert client.post("/api/move", json={"x": -240, "y": -240, "z": 100}).status_code == 400
+
+
+def test_versepy_joint_j1_coalescing_stop_and_joints_telemetry(tmp_path: Path) -> None:
+    driver = VersePyBridgeDriver(home_pose=_HOME, bounds=_BOUNDS, command_timeout_s=3.0)
+    app = _make_app(tmp_path, driver=driver, bridge_token="bridge-secret")
+    headers = {"X-Bridge-Token": "bridge-secret"}
+
+    with _auth_headers_client(app) as client:
+        assert client.post("/api/bridge/heartbeat", headers=headers, json={}).status_code == 200
+
+        # Rapid j1+ followed by j1- before polling coalesces to only j1- (code=2, is_joint=True).
+        assert client.post("/api/jog-hold", json={"axis": "j1+"}).status_code == 200
+        assert client.post("/api/jog-hold", json={"axis": "j1-"}).status_code == 200
+        cmd = driver.poll_next_command(timeout_s=1.0)
+        assert cmd is not None
+        assert cmd["cmd"] == "jog_hold"
+        assert cmd["axis"] == "j1-"
+        assert cmd["code"] == 2
+        assert cmd["is_joint"] is True
+        assert driver.poll_next_command(timeout_s=0.05) is None
+
+        # Stopping joint jog enqueues idle (code=0) with matching is_joint=True (J0).
+        assert client.post("/api/jog-hold", json={"axis": "idle"}).status_code == 200
+        stop_cmd = driver.poll_next_command(timeout_s=1.0)
+        assert stop_cmd is not None
+        assert stop_cmd["cmd"] == "jog_hold"
+        assert stop_cmd["code"] == 0
+        assert stop_cmd["is_joint"] is True
+
+        # Joints telemetry propagates via /api/bridge/next, /heartbeat, and /state -> /api/status.
+        nxt = client.get(
+            "/api/bridge/next?timeout=0.05&x=240&y=0&z=145&r=0&j1=45.5&j2=10.0&j3=20.0&j4=-5.0",
+            headers=headers,
+        )
+        assert nxt.status_code == 200
+        assert client.get("/api/status").json()["joints"] == [45.5, 10.0, 20.0, -5.0]
+
+        hb = client.post(
+            "/api/bridge/heartbeat",
+            headers=headers,
+            json={"joints": [-30.0, 12.5, 18.0, 15.0]},
+        )
+        assert hb.status_code == 200
+        assert client.get("/api/status").json()["joints"] == [-30.0, 12.5, 18.0, 15.0]
+
+        st = client.post(
+            "/api/bridge/state",
+            headers=headers,
+            json={"joints": [60.0, 15.0, 25.0, 0.0]},
+        )
+        assert st.status_code == 200
+        assert client.get("/api/status").json()["joints"] == [60.0, 15.0, 25.0, 0.0]
+
+
+def test_mock_joint_j1_rotates_around_base_preserving_radius(tmp_path: Path) -> None:
+    full_bounds = WorkspaceBounds(
+        x_min=-310.0,
+        x_max=320.0,
+        y_min=-310.0,
+        y_max=310.0,
+        z_min=-60.0,
+        z_max=150.0,
+        r_min=-135.0,
+        r_max=135.0,
+        radius_min=145.0,
+        radius_max=310.0,
+    )
+    driver = MockSimDriver(home_pose=_HOME, bounds=full_bounds, move_duration_s=0.0)
+    app = _make_app(tmp_path, driver=driver)
+
+    with _auth_headers_client(app) as client:
+        assert client.post("/api/jog-hold", json={"axis": "j1+"}).status_code == 200
+        time.sleep(0.18)
+        assert client.post("/api/jog-hold", json={"axis": "idle"}).status_code == 200
+
+        status = client.get("/api/status").json()
+        pos = status["pos"]
+        radius = (pos["x"] ** 2 + pos["y"] ** 2) ** 0.5
+        assert abs(radius - 240.0) < 0.2
+        assert pos["y"] > 0.0
+        assert status["joints"][0] > 0.0
