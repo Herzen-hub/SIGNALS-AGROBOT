@@ -82,4 +82,7 @@ def test_html_pages_follow_modern_structure_and_safety_boundaries() -> None:
     assert 'id="speedSlider"' in pages["control"]
     assert 'id="mapOuterArc"' in pages["control"]
     assert 'id="mapInnerArc"' in pages["control"]
-    assert Path("start.bat").is_file()
+    start_bat = Path("start.bat").read_text(encoding="utf-8")
+    assert start_bat.isascii(), "start.bat must be pure ASCII for Windows cmd.exe compatibility"
+    assert ":create_venv" in start_bat
+    assert "sys.version_info >= (3, 10)" in start_bat
